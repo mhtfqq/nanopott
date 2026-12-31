@@ -268,9 +268,9 @@ export interface SingleExtractReport {
 export type WorkspaceTab = "cull" | "bursts" | "duplicates" | "archive";
 export type PhotoFilter =
   | "all"
-  | "keepers"
-  | "copied"
-  | "rejects"
   | "unreviewed"
+  | "kept"
+  | "rejected"
+  | "copied"
   | "bursts"
   | "duplicates";

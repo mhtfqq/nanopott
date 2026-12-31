@@ -39,9 +39,12 @@ function call<T>(command: string, args: Record<string, unknown> = {}): Promise<T
   return demo ? demo.demoInvoke<T>(command, args) : invoke<T>(command, args);
 }
 
-/** Address on the `npimg` protocol, spelled the way the current system expects it. */
+/**
+ * Address on the `npimg` protocol, spelled the way the current system expects it. Pictures are
+ * cached for good, so raise `v` when they are generated differently.
+ */
 function imageUrl(mode: string, id: number): string {
-  return convertFileSrc("", "npimg") + `${mode}/${id}`;
+  return convertFileSrc("", "npimg") + `${mode}/${id}?v=2`;
 }
 
 export function photoImageUrl(photo: PhotoEntry, mode: "thumb" | "preview" | "full"): string {
@@ -72,14 +75,11 @@ export async function pickArchiveFile(title: string): Promise<string | null> {
 }
 
 export async function pickSaveArchivePath(
-  defaultPath = "nanopott-archive.npot",
+  title: string,
+  defaultPath: string,
 ): Promise<string | null> {
   if (demo) return `D:/Archives/${defaultPath}`;
-  return saveDialog({
-    title: "Save NanoPott Archive (.npot)",
-    defaultPath,
-    filters: ARCHIVE_FILTER,
-  });
+  return saveDialog({ title, defaultPath, filters: ARCHIVE_FILTER });
 }
 
 // --- Commands of the Rust backend (src-tauri/src/commands.rs) ---
@@ -95,7 +95,8 @@ export const setPhotoCulling = (photoIds: number[], culling: CullingState) => ca
 export const autoCullBursts = () => call<PhotoUpdateDelta[]>("auto_cull_bursts");
 export const cullSingleBurst = (groupId: number, copyBestToOutput: boolean) => call<SingleBurstCullResponse>("cull_single_burst", { groupId, copyBestToOutput });
 export const autoRejectDuplicates = () => call<PhotoUpdateDelta[]>("auto_reject_duplicates");
-export const exportProxiesBatch = (outputDir: string, rejectsOnly: boolean) => call<BatchProxyReport>("export_proxies_batch", { outputDir, rejectsOnly });
+export const exportProxiesBatch = (outputDir: string, only: CullingState | null) =>
+  call<BatchProxyReport>("export_proxies_batch", { outputDir, only });
 export const warmThumbnailsCache = () => call<number>("warm_thumbnails_cache");
 export const copyPhotoM = (photoId: number) => call<CopyActionRecord>("copy_photo_m", { photoId });
 export const undoLastCopy = () => call<UndoResponse>("undo_last_copy");

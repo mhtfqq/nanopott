@@ -288,8 +288,8 @@ const commands = {
   
   },
 
-  export_proxies_batch({ outputDir, rejectsOnly }: { outputDir: string; rejectsOnly: boolean }) {
-    const targets = demoPhotos.filter((p) => !rejectsOnly || p.culling === "reject");
+  export_proxies_batch({ outputDir, only }: { outputDir: string; only: CullingState | null }) {
+    const targets = demoPhotos.filter((p) => !only || p.culling === only);
     const orig = targets.reduce((a, b) => a + b.size_bytes, 0);
     const prox = targets.length * 92_000;
     return {
@@ -518,7 +518,7 @@ export async function demoInvoke<T>(command: string, args: Record<string, unknow
 }
 
 export function demoFolder(title: string): string {
-  if (/prox/i.test(title)) return "D:/Photos/Compact_Proxies";
-  if (/restore/i.test(title)) return "D:/Photos/Restored_Archive";
-  return /output/i.test(title) ? "D:/Photos/Selected_Output" : "D:/Photos/2026_Bali_Shoot_24k";
+  return /copies|salinan|for the photos|menyimpan/i.test(title)
+    ? "D:/Photos/Selected_Output"
+    : "D:/Photos/2026_Bali_Shoot_24k";
 }

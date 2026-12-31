@@ -1,8 +1,9 @@
 import { useEffect, useRef } from "react";
 import { useVirtualizer } from "@tanstack/react-virtual";
-import { CheckCircle, CopySimple, Crown, Star, Trash } from "@phosphor-icons/react";
+import { Check, CopySimple, Crown, Export, StackSimple, X } from "@phosphor-icons/react";
 import { photoImageUrl } from "../api";
 import type { PhotoEntry } from "../types";
+import { useText } from "../i18n";
 import { formatBytes } from "../utils";
 
 interface FilmstripGridProps {
@@ -194,6 +195,7 @@ function PhotoTile({
   onClick: () => void;
   onDoubleClick?: () => void;
 }) {
+  const t = useText().marks;
   const accentColor = photo.copied_to_output
     ? "bg-emerald-400"
     : photo.culling === "keeper"
@@ -222,7 +224,7 @@ function PhotoTile({
           alt={photo.file_name}
           loading="lazy"
           draggable={false}
-          className={`w-full h-full object-cover ${
+          className={`w-full h-full object-contain ${
             photo.culling === "reject" ? "opacity-45 grayscale-[45%]" : ""
           }`}
         />
@@ -230,49 +232,58 @@ function PhotoTile({
         {/* Compact badges overlay */}
         <div className="absolute top-1.5 right-1.5 flex items-center gap-1">
           {photo.copied_to_output && (
-            <span className="w-5 h-5 rounded bg-emerald-500 text-zinc-950 flex items-center justify-center shadow">
-              <CheckCircle size={13} weight="fill" aria-hidden="true" />
+            <span title={t.copied} className="w-5 h-5 rounded bg-emerald-500 text-zinc-950 flex items-center justify-center shadow">
+              <Export size={12} weight="bold" aria-hidden="true" />
             </span>
           )}
           {photo.culling === "keeper" && !photo.copied_to_output && (
-            <span className="w-5 h-5 rounded bg-sky-500/90 text-zinc-950 flex items-center justify-center shadow">
-              <Star size={12} weight="fill" aria-hidden="true" />
+            <span title={t.kept} className="w-5 h-5 rounded bg-sky-500/90 text-zinc-950 flex items-center justify-center shadow">
+              <Check size={12} weight="bold" aria-hidden="true" />
             </span>
           )}
           {photo.culling === "reject" && (
-            <span className="w-5 h-5 rounded bg-rose-500/90 text-white flex items-center justify-center shadow">
-              <Trash size={12} weight="fill" aria-hidden="true" />
+            <span title={t.rejected} className="w-5 h-5 rounded bg-rose-500/90 text-white flex items-center justify-center shadow">
+              <X size={12} weight="bold" aria-hidden="true" />
             </span>
           )}
         </div>
 
         <div className="absolute top-1.5 left-1.5 flex items-center gap-1">
           {photo.is_burst_best && (
-            <span className="px-1 py-0.5 rounded bg-amber-500 text-zinc-950 text-[9px] font-bold flex items-center gap-0.5 shadow">
+            <span
+              title={`${t.similarGroup(photo.burst_group_id ?? 0)}: ${t.sharpest}`}
+              className="px-1.5 py-0.5 rounded bg-amber-500 text-zinc-950 text-[11px] font-semibold flex items-center gap-1"
+            >
               <Crown size={10} weight="fill" aria-hidden="true" />
-              B{photo.burst_group_id}
+              {photo.burst_group_id}
             </span>
           )}
           {photo.burst_group_id !== null && !photo.is_burst_best && (
-            <span className="px-1 py-0.5 rounded bg-zinc-900/85 text-zinc-300 font-mono-tech text-[9px]">
-              B{photo.burst_group_id}
+            <span
+              title={t.similarGroup(photo.burst_group_id)}
+              className="px-1.5 py-0.5 rounded bg-black/75 text-zinc-200 text-[11px] flex items-center gap-1"
+            >
+              <StackSimple size={11} aria-hidden="true" />
+              {photo.burst_group_id}
             </span>
           )}
           {photo.is_duplicate_secondary && (
-            <span className="px-1 py-0.5 rounded bg-orange-500/90 text-zinc-950 text-[9px] font-bold flex items-center gap-0.5">
+            <span
+              title={t.duplicate}
+              className="px-1.5 py-0.5 rounded bg-orange-400 text-zinc-950 text-[11px] font-semibold flex items-center gap-1">
               <CopySimple size={9} weight="bold" aria-hidden="true" />
-              DUP
+              {!compact && t.duplicate}
             </span>
           )}
         </div>
       </div>
 
       <div className="px-2 py-1 bg-[#141418] flex items-center justify-between gap-1 shrink-0">
-        <span className="font-mono-tech text-[10px] text-zinc-300 truncate">
+        <span className="text-xs text-zinc-300 truncate">
           {photo.file_name}
         </span>
         {!compact && (
-          <span className="font-mono-tech text-[10px] text-zinc-500 shrink-0">
+          <span className="text-xs text-zinc-500 shrink-0">
             {formatBytes(photo.size_bytes)}
           </span>
         )}

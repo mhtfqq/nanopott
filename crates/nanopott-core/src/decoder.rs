@@ -38,13 +38,15 @@ pub fn decode_preview_image(
     path: &Path,
     format: PhotoFormat,
     orientation: u16,
+    upright_size: Option<(u32, u32)>,
     max_dimension: u32,
 ) -> Result<DynamicImage> {
     if max_dimension <= 360
         && let Some(thumb_bytes) = extract_embedded_exif_thumbnail(path)
         && let Ok(img) = decode_jpeg_bytes_fast(&thumb_bytes)
     {
-        return resize_longest_edge(&apply_exif_orientation(img, orientation), max_dimension);
+        let upright = apply_exif_orientation(img, orientation);
+        return resize_longest_edge(&trim_letterbox(upright, upright_size), max_dimension);
     }
 
     let bytes = fs::read(path)?;
@@ -57,6 +59,37 @@ pub fn decode_preview_image(
             .ok_or(err)?,
     };
     resize_longest_edge(&full, max_dimension)
+}
+
+/// Cameras store 4:3 thumbnails and fill the rest of a 3:2 or 16:9 photo with black bars. Cuts
+/// the thumbnail to the shape of the photo, but only when the part cut off really is black.
+fn trim_letterbox(thumb: DynamicImage, photo_size: Option<(u32, u32)>) -> DynamicImage {
+    const DARK: u8 = 24;
+    let Some((pw, ph)) = photo_size.filter(|&(w, h)| w > 0 && h > 0) else {
+        return thumb;
+    };
+    let (w, h) = (thumb.width(), thumb.height());
+    let (pw, ph) = (f64::from(pw), f64::from(ph));
+    let keep_w = ((f64::from(h) * pw / ph).round() as u32).clamp(1, w);
+    let keep_h = ((f64::from(w) * ph / pw).round() as u32).clamp(1, h);
+    let (x, y) = ((w - keep_w) / 2, (h - keep_h) / 2);
+    if x < 2 && y < 2 {
+        return thumb;
+    }
+    // One pixel next to the picture may already show a bit of it
+    let (bar_x, bar_y) = (x.saturating_sub(1), y.saturating_sub(1));
+    let luma = thumb.to_luma8();
+    let (mut dark, mut total) = (0u32, 0u32);
+    for (px, py, value) in luma.enumerate_pixels() {
+        if px < bar_x || px >= w - bar_x || py < bar_y || py >= h - bar_y {
+            total += 1;
+            dark += u32::from(value[0] < DARK);
+        }
+    }
+    if total == 0 || dark * 10 < total * 9 {
+        return thumb;
+    }
+    thumb.crop_imm(x, y, keep_w, keep_h)
 }
 
 /// Ultra-fast SIMD JPEG decoder using `zune-jpeg`, with safe fallback to the `image` crate
@@ -123,4 +156,38 @@ pub fn resize_longest_edge(img: &DynamicImage, max_dimension: u32) -> Result<Dyn
     let buf = ImageBuffer::<Rgb<u8>, Vec<u8>>::from_raw(dst_w, dst_h, dst_image.into_vec())
         .ok_or_else(|| NanopottError::Image("Failed to construct resized RGB buffer".into()))?;
     Ok(DynamicImage::ImageRgb8(buf))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn thumb_with_bars(bar: Rgb<u8>) -> DynamicImage {
+        DynamicImage::ImageRgb8(ImageBuffer::from_fn(160, 120, |_, y| {
+            if (7..113).contains(&y) {
+                Rgb([180, 160, 140])
+            } else {
+                bar
+            }
+        }))
+    }
+
+    #[test]
+    fn black_bars_of_camera_thumbnails_are_cut_off() {
+        let trimmed = trim_letterbox(thumb_with_bars(Rgb([2, 2, 2])), Some((6000, 4000)));
+        assert_eq!((trimmed.width(), trimmed.height()), (160, 107));
+        let upright = trim_letterbox(
+            thumb_with_bars(Rgb([2, 2, 2])).rotate90(),
+            Some((4000, 6000)),
+        );
+        assert_eq!((upright.width(), upright.height()), (107, 160));
+    }
+
+    #[test]
+    fn thumbnails_without_bars_are_left_alone() {
+        let bright = trim_letterbox(thumb_with_bars(Rgb([200, 200, 200])), Some((6000, 4000)));
+        assert_eq!(bright.height(), 120);
+        let same_shape = trim_letterbox(thumb_with_bars(Rgb([0, 0, 0])), Some((4000, 3000)));
+        assert_eq!(same_shape.height(), 120);
+    }
 }

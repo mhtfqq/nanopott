@@ -215,7 +215,8 @@ pub enum PreviewSize {
 impl PreviewSize {
     fn dimension_and_quality(self) -> (u32, u8) {
         match self {
-            Self::Thumbnail => (320, 72),
+            // Part of the cache key: change it when thumbnails should be made again
+            Self::Thumbnail => (320, 74),
             Self::Viewer => (1600, 84),
         }
     }
@@ -296,7 +297,13 @@ impl ProxyCache {
             return Ok(bytes);
         }
 
-        let img = decode_preview_image(&photo.path, photo.format, photo.orientation, max_dim)?;
+        let img = decode_preview_image(
+            &photo.path,
+            photo.format,
+            photo.orientation,
+            photo.width.zip(photo.height),
+            max_dim,
+        )?;
         let bytes = encode_proxy_jpeg(&img, quality)?;
 
         // The same photo can be requested twice at once, so every writer gets its own file

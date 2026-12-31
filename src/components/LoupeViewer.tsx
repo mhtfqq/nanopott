@@ -1,21 +1,22 @@
-import { useEffect, useState, type MouseEvent, type SyntheticEvent } from "react";
+import { useEffect, useState, type MouseEvent, type ReactNode, type SyntheticEvent } from "react";
 import {
   ArrowLeft,
   ArrowRight,
-  Camera,
-  CheckCircle,
+  Check,
   CopySimple,
   Crown,
   Export,
+  Images,
   MagnifyingGlassMinus,
   MagnifyingGlassPlus,
-  Sparkle,
-  Star,
-  Trash,
+  StackSimple,
+  X,
+  type Icon,
 } from "@phosphor-icons/react";
 import { photoImageUrl } from "../api";
+import { useText } from "../i18n";
 import type { CullingState, PhotoEntry } from "../types";
-import { copyMethodLabel, formatBytes, formatTimestamp } from "../utils";
+import { formatBytes, formatTimestamp } from "../utils";
 
 interface LoupeViewerProps {
   photo: PhotoEntry | null;
@@ -44,6 +45,7 @@ export function LoupeViewer({
   onCopyM,
   onSetCulling,
 }: LoupeViewerProps) {
+  const t = useText();
   const [panOrigin, setPanOrigin] = useState({ x: 50, y: 50 });
 
   const [pixelScale, setPixelScale] = useState(1);
@@ -74,9 +76,9 @@ export function LoupeViewer({
 
   if (!photo) {
     return (
-      <div className="flex-1 flex flex-col items-center justify-center bg-[#09090B] text-zinc-500 gap-2">
-        <Camera size={40} weight="thin" aria-hidden="true" />
-        <p className="text-sm">No photos match the active filter.</p>
+      <div className="flex-1 flex flex-col items-center justify-center text-zinc-400 gap-3">
+        <Images size={44} weight="thin" aria-hidden="true" />
+        <p className="text-sm">{t.viewer.empty}</p>
       </div>
     );
   }
@@ -99,47 +101,22 @@ export function LoupeViewer({
         ))}
       </div>
 
-      {/* Top Metadata Strip */}
-      <div className="shrink-0 h-10 px-4 border-b border-[#1E1E24] bg-[#0D0D10] flex items-center justify-between gap-4 text-xs">
-        <div className="flex items-center gap-2.5 min-w-0">
-          <span className="font-mono-tech text-zinc-400">
-            {indexInView + 1} / {totalInView.toLocaleString()}
-          </span>
-          <span className="font-mono-tech font-semibold text-zinc-100 truncate">
-            {photo.file_name}
-          </span>
-          <span
-            className={`font-mono-tech text-[10px] px-1.5 py-0.5 rounded uppercase font-semibold ${
-              photo.format === "jpeg"
-                ? "bg-sky-950/70 text-sky-300 border border-sky-800/60"
-                : "bg-violet-950/70 text-violet-300 border border-violet-800/60"
-            }`}
-          >
-            {photo.format}
-          </span>
-          <span className="font-mono-tech text-zinc-400">{formatBytes(photo.size_bytes)}</span>
+      <div className="shrink-0 h-10 px-4 border-b border-[#1E1E24] flex items-center justify-between gap-4 text-xs text-zinc-400">
+        <div className="flex items-center gap-3 min-w-0">
+          <span className="shrink-0">{t.viewer.of(indexInView + 1, totalInView)}</span>
+          <span className="text-sm font-medium text-zinc-100 truncate">{photo.file_name}</span>
+          <span className="shrink-0">{formatBytes(photo.size_bytes)}</span>
           {photo.width && photo.height && (
-            <span className="font-mono-tech text-zinc-500">
+            <span className="shrink-0 hidden lg:inline">
               {photo.width}×{photo.height}
             </span>
           )}
         </div>
-
-        <div className="flex items-center gap-3 shrink-0">
-          {photo.sharpness !== null && (
-            <span className="font-mono-tech text-[11px] text-zinc-300 flex items-center gap-1">
-              <Sparkle size={12} className="text-amber-400" aria-hidden="true" />
-              Focus {Math.round(photo.sharpness)}
-            </span>
-          )}
+        <div className="flex items-center gap-4 shrink-0">
           {exifParts.length > 0 && (
-            <span className="font-mono-tech text-[11px] text-zinc-400 hidden lg:inline">
-              {exifParts.join(" · ")}
-            </span>
+            <span className="hidden xl:inline">{exifParts.join(" · ")}</span>
           )}
-          <span className="font-mono-tech text-[11px] text-zinc-500 hidden xl:inline">
-            {formatTimestamp(photo.captured_ms ?? photo.modified_ms)}
-          </span>
+          <span>{formatTimestamp(photo.captured_ms ?? photo.modified_ms)}</span>
         </div>
       </div>
 
@@ -159,44 +136,36 @@ export function LoupeViewer({
           <div className="pointer-events-none absolute inset-2 rounded-lg border-2 border-emerald-400/90 shadow-[0_0_32px_rgba(16,185,129,0.35)] z-20" />
         )}
 
-        {/* Top-left Status Badges */}
-        <div className="absolute top-3 left-4 z-10 flex flex-wrap items-center gap-1.5 pointer-events-none">
+        <div className="absolute top-3 left-4 z-10 flex flex-col items-start gap-1.5 pointer-events-none">
           {photo.copied_to_output && (
-            <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-md bg-emerald-500 text-zinc-950 font-mono-tech text-[11px] font-bold shadow-lg">
-              <CheckCircle size={14} weight="fill" aria-hidden="true" />
-              {copyMethodLabel(photo.copied_method)}
-            </span>
+            <Badge icon={Export} className="bg-emerald-500 text-zinc-950">
+              {t.marks.copied}
+            </Badge>
           )}
           {photo.culling === "keeper" && (
-            <span className="inline-flex items-center gap-1 px-2 py-1 rounded-md bg-sky-500/20 border border-sky-400/60 text-sky-200 font-mono-tech text-[11px] font-semibold">
-              <Star size={12} weight="fill" aria-hidden="true" />
-              KEEPER · LOSSLESS
-            </span>
+            <Badge icon={Check} className="bg-sky-500 text-zinc-950">
+              {t.marks.kept}
+            </Badge>
           )}
           {photo.culling === "reject" && (
-            <span className="inline-flex items-center gap-1 px-2 py-1 rounded-md bg-rose-500/20 border border-rose-400/60 text-rose-200 font-mono-tech text-[11px] font-semibold">
-              <Trash size={12} weight="fill" aria-hidden="true" />
-              REJECT · PROXY
-            </span>
+            <Badge icon={X} className="bg-rose-500 text-white">
+              {t.marks.rejected}
+            </Badge>
           )}
           {photo.burst_group_id !== null && (
-            <span
-              className={`inline-flex items-center gap-1 px-2 py-1 rounded-md font-mono-tech text-[11px] font-semibold border ${
-                photo.is_burst_best
-                  ? "bg-amber-500/20 border-amber-400/70 text-amber-200"
-                  : "bg-zinc-900/85 border-zinc-700 text-zinc-300"
-              }`}
+            <Badge
+              icon={photo.is_burst_best ? Crown : StackSimple}
+              className={
+                photo.is_burst_best ? "bg-amber-500 text-zinc-950" : "bg-black/75 text-zinc-200"
+              }
             >
-              {photo.is_burst_best && <Crown size={12} weight="fill" aria-hidden="true" />}
-              BURST #{photo.burst_group_id}
-              {photo.is_burst_best ? " · SHARPEST" : ""}
-            </span>
+              {photo.is_burst_best ? t.marks.sharpest : t.marks.similarGroup(photo.burst_group_id)}
+            </Badge>
           )}
           {photo.is_duplicate_secondary && (
-            <span className="inline-flex items-center gap-1 px-2 py-1 rounded-md bg-orange-500/20 border border-orange-400/60 text-orange-200 font-mono-tech text-[11px] font-semibold">
-              <CopySimple size={12} aria-hidden="true" />
-              EXACT DUPLICATE #{photo.duplicate_group_id}
-            </span>
+            <Badge icon={CopySimple} className="bg-orange-400 text-zinc-950">
+              {t.marks.duplicate}
+            </Badge>
           )}
         </div>
 
@@ -204,7 +173,8 @@ export function LoupeViewer({
         <button
           type="button"
           onClick={onPrev}
-          aria-label="Previous photo"
+          aria-label={t.viewer.previous}
+          title={t.viewer.previous}
           className="cursor-pointer absolute left-3 top-1/2 -translate-y-1/2 z-10 w-9 h-14 rounded-lg bg-zinc-900/70 hover:bg-zinc-800/90 border border-zinc-700/60 text-zinc-200 flex items-center justify-center transition-colors"
         >
           <ArrowLeft size={18} aria-hidden="true" />
@@ -213,7 +183,8 @@ export function LoupeViewer({
         <button
           type="button"
           onClick={onNext}
-          aria-label="Next photo"
+          aria-label={t.viewer.next}
+          title={t.viewer.next}
           className="cursor-pointer absolute right-3 top-1/2 -translate-y-1/2 z-10 w-9 h-14 rounded-lg bg-zinc-900/70 hover:bg-zinc-800/90 border border-zinc-700/60 text-zinc-200 flex items-center justify-center transition-colors"
         >
           <ArrowRight size={18} aria-hidden="true" />
@@ -241,76 +212,102 @@ export function LoupeViewer({
 
         {failed && (
           <div className="absolute inset-0 flex items-center justify-center pointer-events-none">
-            <div className="max-w-sm rounded-lg border border-rose-500/40 bg-[#111114] px-4 py-3 text-center text-xs text-rose-200">
-              This photo cannot be displayed. The file may be damaged or moved
-              {photo.format === "heif" &&
-                ", or the HEIF and HEVC extensions from the Microsoft Store are missing"}
-              .
+            <div className="max-w-sm rounded-lg border border-rose-500/40 bg-[#111114] px-4 py-3 text-center text-sm text-rose-200">
+              {photo.format === "heif" ? t.viewer.brokenHeif : t.viewer.broken}
             </div>
           </div>
         )}
+      </div>
 
-        {/* Bottom Floating Action Bar */}
-        <div className="absolute bottom-3 left-1/2 -translate-x-1/2 z-10 flex items-center gap-1.5 px-2.5 py-1.5 rounded-xl bg-[#111114]/92 backdrop-blur-md border border-[#2E2E36] shadow-2xl">
-          <button
-            type="button"
-            onClick={onCopyM}
-            className="cursor-pointer h-8 px-3 rounded-lg bg-emerald-500 hover:bg-emerald-400 text-zinc-950 font-semibold text-xs flex items-center gap-1.5 transition-colors"
-          >
-            <Export size={15} weight="bold" aria-hidden="true" />
-            <span>Copy to Output</span>
-            <span className="font-mono-tech text-[10px] px-1.5 py-0.5 rounded bg-zinc-950/20">M</span>
-          </button>
-
-          <div className="w-px h-5 bg-[#2E2E36] mx-0.5" />
-
-          <button
-            type="button"
-            onClick={() => onSetCulling(photo.culling === "keeper" ? "unreviewed" : "keeper")}
-            className={`cursor-pointer h-8 px-2.5 rounded-lg text-xs font-medium flex items-center gap-1.5 border transition-colors ${
-              photo.culling === "keeper"
-                ? "bg-sky-500/25 border-sky-400/70 text-sky-200"
-                : "bg-[#18181B] hover:bg-[#232329] border-[#2E2E36] text-zinc-200"
-            }`}
-          >
-            <Star size={14} weight={photo.culling === "keeper" ? "fill" : "regular"} aria-hidden="true" />
-            <span>Keeper</span>
-            <span className="kbd-cap">K</span>
-          </button>
-
-          <button
-            type="button"
-            onClick={() => onSetCulling(photo.culling === "reject" ? "unreviewed" : "reject")}
-            className={`cursor-pointer h-8 px-2.5 rounded-lg text-xs font-medium flex items-center gap-1.5 border transition-colors ${
-              photo.culling === "reject"
-                ? "bg-rose-500/25 border-rose-400/70 text-rose-200"
-                : "bg-[#18181B] hover:bg-[#232329] border-[#2E2E36] text-zinc-200"
-            }`}
-          >
-            <Trash size={14} weight={photo.culling === "reject" ? "fill" : "regular"} aria-hidden="true" />
-            <span>Reject / Proxy</span>
-            <span className="kbd-cap">X</span>
-          </button>
-
-          <button
-            type="button"
-            onClick={onToggleZoom}
-            className={`cursor-pointer h-8 px-2.5 rounded-lg text-xs font-medium flex items-center gap-1.5 border transition-colors ${
-              zoomed
-                ? "bg-amber-500/25 border-amber-400/70 text-amber-200"
-                : "bg-[#18181B] hover:bg-[#232329] border-[#2E2E36] text-zinc-200"
-            }`}
-          >
-            {zoomed ? (
-              <MagnifyingGlassMinus size={14} aria-hidden="true" />
-            ) : (
-              <MagnifyingGlassPlus size={14} aria-hidden="true" />
-            )}
-            <span>{zoomed ? "Fit" : "100%"}</span>
-            <span className="kbd-cap">Space</span>
-          </button>
-        </div>
+      {/* Below the photo, so that it never covers it */}
+      <div className="shrink-0 h-14 px-4 border-t border-[#1E1E24] bg-[#0D0D10] flex items-center justify-center gap-2">
+        <ActionButton
+          icon={Check}
+          label={t.marks.keep}
+          hint={t.marks.keepHint}
+          shortcut="K"
+          active={photo.culling === "keeper"}
+          activeClass="bg-sky-500 border-sky-500 text-zinc-950"
+          onClick={() => onSetCulling(photo.culling === "keeper" ? "unreviewed" : "keeper")}
+        />
+        <ActionButton
+          icon={X}
+          label={t.marks.reject}
+          hint={t.marks.rejectHint}
+          shortcut="X"
+          active={photo.culling === "reject"}
+          activeClass="bg-rose-500 border-rose-500 text-white"
+          onClick={() => onSetCulling(photo.culling === "reject" ? "unreviewed" : "reject")}
+        />
+        <ActionButton
+          icon={Export}
+          label={photo.copied_to_output ? t.viewer.copyAgain : t.viewer.copy}
+          shortcut="M"
+          active={!photo.copied_to_output}
+          activeClass="bg-emerald-500 hover:bg-emerald-400 border-emerald-500 text-zinc-950 font-semibold"
+          onClick={onCopyM}
+        />
+        <span className="w-px h-6 bg-[#2E2E36] mx-1" />
+        <ActionButton
+          icon={zoomed ? MagnifyingGlassMinus : MagnifyingGlassPlus}
+          label={zoomed ? t.viewer.fit : t.viewer.actualSize}
+          shortcut={t.viewer.space}
+          active={false}
+          onClick={onToggleZoom}
+        />
       </div>
     </div>
+  );
+}
+
+function Badge({
+  icon: IconShape,
+  className,
+  children,
+}: {
+  icon: Icon;
+  className: string;
+  children: ReactNode;
+}) {
+  return (
+    <span
+      className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-md text-xs font-semibold ${className}`}
+    >
+      <IconShape size={14} weight="bold" aria-hidden="true" />
+      {children}
+    </span>
+  );
+}
+
+function ActionButton({
+  icon: IconShape,
+  label,
+  hint,
+  shortcut,
+  active,
+  activeClass = "",
+  onClick,
+}: {
+  icon: Icon;
+  label: string;
+  hint?: string;
+  shortcut: string;
+  active: boolean;
+  activeClass?: string;
+  onClick: () => void;
+}) {
+  return (
+    <button
+      type="button"
+      onClick={onClick}
+      title={hint}
+      className={`cursor-pointer h-10 px-3.5 rounded-lg border text-sm font-medium flex items-center gap-2 transition-colors ${
+        active ? activeClass : "bg-[#18181B] hover:bg-[#28282F] border-[#33333B] text-zinc-100"
+      }`}
+    >
+      <IconShape size={17} weight="bold" aria-hidden="true" />
+      {label}
+      <span className="kbd-cap">{shortcut}</span>
+    </button>
   );
 }

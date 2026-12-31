@@ -1,14 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import {
-  Aperture,
-  Archive,
-  CheckCircle,
-  ClockCounterClockwise,
-  FolderOpen,
-  FolderSimpleStar,
-  Lightning,
-  WarningCircle,
-} from "@phosphor-icons/react";
+import { CheckCircle, WarningCircle } from "@phosphor-icons/react";
 import {
   autoCullBursts,
   autoRejectDuplicates,
@@ -38,23 +29,24 @@ import {
   verifyNpotArchive,
   warmThumbnailsCache,
 } from "./api";
-import { ArchivePanel } from "./components/ArchivePanel";
+import { ArchivePanel, type OpenArchive } from "./components/ArchivePanel";
 import { BurstPanel } from "./components/BurstPanel";
 import { DuplicatesPanel } from "./components/DuplicatesPanel";
 import { FilmstripGrid } from "./components/FilmstripGrid";
+import { HelpDialog } from "./components/HelpDialog";
 import { LoupeViewer } from "./components/LoupeViewer";
 import { ProgressBanner } from "./components/ProgressBanner";
 import { SettingsModal } from "./components/SettingsModal";
 import { StatusFooter } from "./components/StatusFooter";
 import { TopBar } from "./components/TopBar";
+import { Welcome } from "./components/Welcome";
+import { burstGroups, duplicateGroups } from "./groups";
+import { text } from "./i18n";
 import type {
   AppConfig,
-  ArchiveManifest,
   ArchiveSavingsEstimate,
   BatchProxyReport,
-  BurstReport,
   CullingState,
-  DedupReport,
   FsCapabilityProbe,
   PackOptions,
   PackReport,
@@ -64,7 +56,7 @@ import type {
   ProgressUpdate,
   WorkspaceTab,
 } from "./types";
-import { copyMethodLabel, errorText, formatBytes, shortPath } from "./utils";
+import { baseName, errorText, formatBytes } from "./utils";
 
 interface ToastNotice {
   id: number;
@@ -86,6 +78,16 @@ const DEFAULT_CONFIG: AppConfig = {
   recursive_scan: true,
 };
 
+const FILTERS: Record<PhotoFilter, (p: PhotoEntry) => boolean> = {
+  all: () => true,
+  unreviewed: (p) => p.culling === "unreviewed",
+  kept: (p) => p.culling === "keeper",
+  rejected: (p) => p.culling === "reject",
+  copied: (p) => p.copied_to_output,
+  bursts: (p) => p.burst_group_id !== null,
+  duplicates: (p) => p.duplicate_group_id !== null,
+};
+
 export default function App() {
   const [config, setConfig] = useState<AppConfig>(DEFAULT_CONFIG);
   const [sourceDir, setSourceDir] = useState<string | null>(null);
@@ -97,8 +99,9 @@ export default function App() {
   const [zoomed, setZoomed] = useState(false);
   const [justCopiedFlash, setJustCopiedFlash] = useState(false);
 
-  const [dedupReport, setDedupReport] = useState<DedupReport | null>(null);
-  const [burstReport, setBurstReport] = useState<BurstReport | null>(null);
+  // Whether a search ran for this folder, to tell "nothing found" from "not searched yet"
+  const [burstsScanned, setBurstsScanned] = useState(false);
+  const [duplicatesScanned, setDuplicatesScanned] = useState(false);
   const [fsProbe, setFsProbe] = useState<FsCapabilityProbe | null>(null);
   const [undoCount, setUndoCount] = useState(0);
   const [progress, setProgress] = useState<ProgressUpdate | null>(null);
@@ -114,6 +117,9 @@ export default function App() {
   const [lastPackReport, setLastPackReport] = useState<PackReport | null>(null);
   const [lastProxyReport, setLastProxyReport] = useState<BatchProxyReport | null>(null);
 
+  const [openArchive, setOpenArchive] = useState<OpenArchive | null>(null);
+
+  const [helpOpen, setHelpOpen] = useState(false);
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [isBusy, setIsBusy] = useState(false);
   const [toast, setToast] = useState<ToastNotice | null>(null);
@@ -124,7 +130,7 @@ export default function App() {
     setToast({ id, kind, message });
     window.setTimeout(() => {
       setToast((curr) => (curr?.id === id ? null : curr));
-    }, 3600);
+    }, kind === "error" ? 9000 : 3600);
   }, []);
 
   // Subscribe to real-time Rust progress events (`nanopott://progress`)
@@ -147,13 +153,13 @@ export default function App() {
           include_unreviewed_as_keeper: true,
           proxy_max_dimension: cfg.proxy_max_dimension,
           proxy_quality: cfg.proxy_quality,
-          verify_lossless_roundtrip: cfg.verify_lossless_roundtrip,
+          verify_lossless_roundtrip: true,
         });
         if (isDemo() && cfg.last_source_dir) {
           void handleLoadSourceFolder(cfg.last_source_dir);
         }
       })
-      .catch((e) => pushToast("error", `Could not load settings: ${errorText(e)}`));
+      .catch((e) => pushToast("error", errorText(e)));
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
@@ -192,49 +198,19 @@ export default function App() {
   }, [photos]);
 
   const counts = useMemo(() => {
-    let keepers = 0;
-    let copied = 0;
-    let rejects = 0;
-    let unreviewed = 0;
-    let bursts = 0;
-    let duplicates = 0;
-    for (const p of photos) {
-      if (p.culling === "keeper") keepers++;
-      else if (p.culling === "reject") rejects++;
-      else unreviewed++;
-      if (p.copied_to_output) copied++;
-      if (p.burst_group_id !== null) bursts++;
-      if (p.duplicate_group_id !== null) duplicates++;
+    const result = { all: photos.length } as Record<PhotoFilter, number>;
+    for (const id of Object.keys(FILTERS) as PhotoFilter[]) {
+      result[id] = photos.filter(FILTERS[id]).length;
     }
-    return {
-      all: photos.length,
-      keepers,
-      copied,
-      rejects,
-      unreviewed,
-      bursts,
-      duplicates,
-    };
+    return result;
   }, [photos]);
 
-  const filteredPhotos = useMemo(() => {
-    switch (filter) {
-      case "keepers":
-        return photos.filter((p) => p.culling === "keeper");
-      case "copied":
-        return photos.filter((p) => p.copied_to_output);
-      case "rejects":
-        return photos.filter((p) => p.culling === "reject");
-      case "unreviewed":
-        return photos.filter((p) => p.culling === "unreviewed");
-      case "bursts":
-        return photos.filter((p) => p.burst_group_id !== null);
-      case "duplicates":
-        return photos.filter((p) => p.duplicate_group_id !== null);
-      default:
-        return photos;
-    }
-  }, [photos, filter]);
+  const filteredPhotos = useMemo(
+    () => (filter === "all" ? photos : photos.filter(FILTERS[filter])),
+    [photos, filter],
+  );
+  const similarGroups = useMemo(() => burstGroups(photos), [photos]);
+  const identicalGroups = useMemo(() => duplicateGroups(photos), [photos]);
 
   // When the active photo leaves the filtered list (for example after marking it under
   // "Rejects"), stay at the same place instead of jumping back to the first photo.
@@ -275,8 +251,8 @@ export default function App() {
       return await task();
     } catch (e) {
       const message = errorText(e);
-      if (message.includes("cancelled")) pushToast("info", `${label} cancelled`);
-      else pushToast("error", `${label} failed: ${message}`);
+      if (/cancell?ed/i.test(message)) pushToast("info", text().toast.stopped(label));
+      else pushToast("error", text().toast.failed(label, message));
       return null;
     } finally {
       setIsBusy(false);
@@ -289,52 +265,69 @@ export default function App() {
     try {
       return await pickFolder(title);
     } catch (e) {
-      pushToast("error", `Could not open the folder dialog: ${errorText(e)}`);
+      pushToast("error", text().toast.failed(text().tasks.folder, errorText(e)));
       return null;
     }
   };
 
   const handleLoadSourceFolder = (folderPath: string) =>
-    runTask("Opening the folder", async () => {
+    runTask(text().tasks.open, async () => {
       const scan = await scanSourceFolder(folderPath);
+      const t = text().toast;
       setSourceDir(scan.source_dir);
       setPhotos(scan.photos);
       setActiveId(scan.photos[0]?.id ?? null);
-      setDedupReport(null);
-      setBurstReport(null);
+      setBurstsScanned(false);
+      setDuplicatesScanned(false);
       setLastPackReport(null);
       setLastProxyReport(null);
       setUndoCount(0);
       setFilter("all");
       setZoomed(false);
       if (scan.photos.length === 0) {
-        pushToast("error", `No JPG or HEIC photos in ${scan.source_dir}`);
+        pushToast("error", t.noPhotos(scan.source_dir));
         return;
       }
-      const catNote =
-        scan.restored_from_catalog > 0
-          ? ` · restored ${scan.restored_from_catalog.toLocaleString()} saved decisions`
-          : "";
-      pushToast(
-        "info",
-        `Loaded ${scan.photos.length.toLocaleString()} photos (${formatBytes(scan.total_bytes)}) in ${scan.elapsed_ms} ms${catNote}`,
-      );
+      const marked = scan.photos.some((p) => p.culling !== "unreviewed" || p.copied_to_output);
+      const opened = t.opened(scan.photos.length, formatBytes(scan.total_bytes));
+      pushToast("info", marked ? `${opened}. ${t.restoredMarks}` : opened);
     });
 
+  /** Reads the open folder again. Marks, the current photo and the filter stay as they are. */
+  const handleRefresh = () => {
+    if (!sourceDir || isBusy) return;
+    void runTask(text().tasks.refresh, async () => {
+      const scan = await scanSourceFolder(sourceDir);
+      const before = new Set(photos.map((p) => p.rel_path));
+      const after = new Set(scan.photos.map((p) => p.rel_path));
+      const added = scan.photos.filter((p) => !before.has(p.rel_path)).length;
+      const removed = photos.filter((p) => !after.has(p.rel_path)).length;
+      setPhotos(scan.photos);
+      // An edited photo gets a new id; stay on the same file
+      const activePath = activePhoto?.rel_path;
+      setActiveId((current) =>
+        scan.photos.some((p) => p.id === current)
+          ? current
+          : (scan.photos.find((p) => p.rel_path === activePath)?.id ?? null),
+      );
+      pushToast("info", text().toast.refreshed(added, removed));
+    });
+  };
+
   const handlePickSource = async () => {
-    const picked = await chooseFolder("Select Source Photo Folder (JPG / JPEG / HEIF)");
+    const picked = await chooseFolder(text().dialogs.photos);
     if (picked) await handleLoadSourceFolder(picked);
   };
 
   const handlePickOutput = async (): Promise<string | null> => {
-    const picked = await chooseFolder("Select Output Folder (Saved for 'M' Reflink/Copy)");
+    const picked = await chooseFolder(text().dialogs.copy);
     if (!picked) return null;
     try {
       setConfig(await setOutputDir(picked));
-      pushToast("success", `Output folder saved: ${picked}`);
+      pushToast("success", text().toast.copyFolderSaved(picked));
       return picked;
     } catch (e) {
-      pushToast("error", `Could not save the output folder: ${errorText(e)}`);
+      pushToast("error", text().toast.failed(text().tasks.settings, errorText(e)));
       return null;
     }
   };
@@ -367,10 +360,17 @@ export default function App() {
         setUndoCount((c) => c + 1);
         setJustCopiedFlash(true);
         window.setTimeout(() => setJustCopiedFlash(false), 260);
-        const name = photosById.get(photoId)?.file_name ?? `Photo #${photoId}`;
-        pushToast("success", `${name} → Output (${copyMethodLabel(record.method)})`);
+        const name = photosById.get(photoId)?.file_name ?? "";
+        const t = text().toast;
+        const say =
+          record.method === "already_identical"
+            ? t.already
+            : record.method === "hardlink"
+              ? t.linked
+              : t.copied;
+        pushToast("success", say(name));
       } catch (e) {
-        pushToast("error", `Copy failed: ${errorText(e)}`);
+        pushToast("error", text().toast.failed(text().tasks.copy, errorText(e)));
       }
     },
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -383,7 +383,7 @@ export default function App() {
       const res = await undoLastCopy();
       setUndoCount((c) => Math.max(0, c - 1));
       if (!res.removed_file) {
-        pushToast("info", `Kept ${res.dest_path}: it was there before, was edited, or is the only copy left`);
+        pushToast("info", text().toast.undoKept(baseName(res.dest_path)));
         return;
       }
       setPhotos((prev) =>
@@ -393,9 +393,9 @@ export default function App() {
             : p,
         ),
       );
-      pushToast("info", `Undid copy: removed ${res.dest_path}`);
+      pushToast("info", text().toast.undone(baseName(res.dest_path)));
     } catch (e) {
-      pushToast("error", `Undo failed: ${errorText(e)}`);
+      pushToast("error", text().toast.failed(text().tasks.undo, errorText(e)));
     }
   }, [undoCount, pushToast]);
 
@@ -405,7 +405,7 @@ export default function App() {
         await setPhotoCulling([photoId], culling);
         setPhotos((prev) => prev.map((p) => (p.id === photoId ? { ...p, culling } : p)));
       } catch (e) {
-        pushToast("error", `Failed to update status: ${errorText(e)}`);
+        pushToast("error", text().toast.failed(text().tasks.marks, errorText(e)));
       }
     },
     [pushToast],
@@ -424,10 +424,13 @@ export default function App() {
   // Global Photographer Keyboard Shortcuts
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
-      if (settingsOpen) {
-        if (e.key === "Escape") setSettingsOpen(false);
+      // Without this the web view reloads the whole page and forgets the open folder
+      if (e.key === "F5" || ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "r")) {
+        e.preventDefault();
+        handleRefresh();
         return;
       }
+
       const tag = (e.target as HTMLElement | null)?.tagName;
       if (tag === "INPUT" || tag === "TEXTAREA" || tag === "SELECT") return;
 
@@ -495,47 +498,29 @@ export default function App() {
 
     window.addEventListener("keydown", onKeyDown);
     return () => window.removeEventListener("keydown", onKeyDown);
-  }, [
-    settingsOpen,
-    activeTab,
-    activePhoto,
-    gridMode,
-    navigateDelta,
-    handleCopyPhotoM,
-    handleSetCulling,
-    handleUndo,
-  ]);
+  });
 
-  const handleRunDedup = () =>
-    runTask("Duplicate scan", async () => {
+  const handleFindDuplicates = () =>
+    runTask(text().tasks.duplicates, async () => {
       const { report, updates } = await runDedup();
-      setDedupReport(report);
+      setDuplicatesScanned(true);
       applyDeltas(updates);
-      pushToast(
-        "info",
-        `Found ${report.duplicate_file_count} exact copies (${formatBytes(report.total_wasted_bytes)} wasted)`,
-      );
+      pushToast("info", text().toast.foundDuplicates(report.duplicate_file_count));
     });
 
-  const handleRunBurstDetection = () =>
-    runTask("Burst detection", async () => {
+  const handleFindBursts = () =>
+    runTask(text().tasks.bursts, async () => {
       const { report, updates } = await runBurstDetection();
-      setBurstReport(report);
+      setBurstsScanned(true);
       applyDeltas(updates);
-      pushToast(
-        "info",
-        `Detected ${report.groups.length} burst groups (${formatBytes(report.total_reclaimable_bytes)} cullable)`,
-      );
+      pushToast("info", text().toast.foundBursts(report.groups.length));
     });
 
-  const handleAutoCullBursts = () =>
-    runTask("Burst culling", async () => {
+  const handleKeepAllBest = () =>
+    runTask(text().tasks.marks, async () => {
       const updates = await autoCullBursts();
       applyDeltas(updates);
-      pushToast(
-        "success",
-        `Auto-culled ${updates.length} burst frames (sharpest kept, rest marked Proxy)`,
-      );
+      pushToast("success", text().toast.marked(updates.length));
     });
 
   const handleCullSingleBurst = async (groupId: number, copyBestToOutput: boolean) => {
@@ -546,59 +531,83 @@ export default function App() {
     try {
       const res = await cullSingleBurst(groupId, copyBestToOutput);
       applyDeltas(res.updates);
-      if (res.copied_record) {
-        setUndoCount((c) => c + 1);
-        pushToast(
-          "success",
-          `Burst #${groupId}: sharpest copied (${copyMethodLabel(res.copied_record.method)}) & rest marked Proxy`,
-        );
-      } else {
-        pushToast("success", `Burst #${groupId}: sharpest kept, rest marked Proxy`);
-      }
+      if (res.copied_record) setUndoCount((c) => c + 1);
+      pushToast("success", res.copied_record ? text().toast.groupCopied : text().toast.groupDone);
     } catch (e) {
-      pushToast("error", `Burst cull failed: ${errorText(e)}`);
+      pushToast("error", text().toast.failed(text().tasks.marks, errorText(e)));
     }
   };
 
-  const handleWarmCache = () =>
-    runTask("Thumbnail preparation", async () => {
+  const handlePrepareThumbnails = () => {
+    setSettingsOpen(false);
+    void runTask(text().tasks.thumbs, async () => {
       const count = await warmThumbnailsCache();
-      pushToast("success", `Thumbnails ready for ${count.toLocaleString()} photos`);
-    });
-
-  const handleExportProxies = async (rejectsOnly: boolean) => {
-    const outDir = await chooseFolder("Select Destination Folder for Compact Lossy Proxies");
-    if (!outDir) return;
-    await runTask("Proxy export", async () => {
-      const rep = await exportProxiesBatch(outDir, rejectsOnly);
-      setLastProxyReport(rep);
-      const failed = rep.failed_count > 0 ? ` · ${rep.failed_count} could not be read` : "";
-      pushToast(
-        rep.failed_count > 0 ? "error" : "success",
-        `Exported ${rep.exported_count} proxies — ${rep.saved_pct.toFixed(1)}% smaller${failed}`,
-      );
+      pushToast("success", text().toast.thumbs(count));
     });
   };
 
-  const handleAutoRejectDuplicates = () =>
-    runTask("Marking duplicates", async () => {
+  const handleRejectExtras = () =>
+    runTask(text().tasks.marks, async () => {
       const updates = await autoRejectDuplicates();
       applyDeltas(updates);
-      pushToast("success", `Marked ${updates.length} redundant copies as Reject`);
+      pushToast("success", text().toast.marked(updates.length));
     });
 
-  const handlePackArchive = (): Promise<ArchiveManifest | null> =>
-    runTask("Packing", async () => {
-      const outPath = await pickSaveArchivePath("nanopott-archive.npot");
-      if (!outPath) return null;
-      const report = await packNpotArchive(outPath, packOptions);
-      setLastPackReport(report);
-      pushToast(
-        "success",
-        `Packed .npot archive — saved ${report.saved_pct.toFixed(1)}% (${formatBytes(report.saved_bytes)})`,
-      );
-      return inspectNpotArchive(report.archive_path);
+  const handleExportSmall = async (only: CullingState | null) => {
+    const outDir = await chooseFolder(text().dialogs.small);
+    if (!outDir) return;
+    setLastProxyReport(null);
+    await runTask(text().tasks.small, async () => {
+      const report = await exportProxiesBatch(outDir, only);
+      setLastProxyReport(report);
+      pushToast("success", text().toast.smallDone(report.exported_count));
     });
+  };
+
+  const handlePackArchive = () =>
+    runTask(text().tasks.pack, async () => {
+      const path = await pickSaveArchivePath(
+        text().dialogs.saveArchive,
+        `${sourceDir ? baseName(sourceDir) : "nanopott"}.npot`,
+      );
+      if (!path) return;
+      const report = await packNpotArchive(path, packOptions);
+      setLastPackReport(report);
+      setOpenArchive({
+        path: report.archive_path,
+        manifest: await inspectNpotArchive(report.archive_path),
+      });
+      pushToast("success", text().toast.archiveReady);
+    });
+
+  const handleOpenArchive = () =>
+    runTask(text().tasks.openArchive, async () => {
+      const path = await pickArchiveFile(text().dialogs.openArchive);
+      if (path) setOpenArchive({ path, manifest: await inspectNpotArchive(path) });
+    });
+
+  const handleSaveEntry = async (entryIndex: number) => {
+    if (!openArchive) return;
+    const outDir = await chooseFolder(text().dialogs.restore);
+    if (!outDir) return;
+    await runTask(text().tasks.restore, async () => {
+      const saved = await extractNpotEntry(openArchive.path, entryIndex, outDir);
+      const say = saved.bit_exact ? text().toast.savedOne : text().toast.savedOneSmall;
+      pushToast("success", say(baseName(saved.dest_path)));
+    });
+  };
+
+  const handleVerifyArchive = (path: string) =>
+    runTask(text().tasks.check, () => verifyNpotArchive(path));
+
+  const handleRestoreArchive = async (fullQualityOnly: boolean) => {
+    if (!openArchive) return null;
+    const outDir = await chooseFolder(text().dialogs.restore);
+    if (!outDir) return null;
+    return runTask(text().tasks.restore, () =>
+      restoreNpotArchive(openArchive.path, outDir, fullQualityOnly),
+    );
+  };
 
   const handleSaveSettings = async (next: AppConfig) => {
     try {
@@ -606,17 +615,18 @@ export default function App() {
       setConfig(saved);
       setPackOptions((prev) => ({
         ...prev,
-        archive_rejects_as_proxy: saved.archive_rejects_as_proxy,
         proxy_max_dimension: saved.proxy_max_dimension,
         proxy_quality: saved.proxy_quality,
-        verify_lossless_roundtrip: saved.verify_lossless_roundtrip,
       }));
       setSettingsOpen(false);
-      pushToast("success", "Settings saved");
+      pushToast("success", text().toast.settingsSaved);
     } catch (e) {
-      pushToast("error", `Save failed: ${errorText(e)}`);
+      pushToast("error", text().toast.failed(text().tasks.settings, errorText(e)));
     }
   };
+
+  const closeHelp = useCallback(() => setHelpOpen(false), []);
+  const closeSettings = useCallback(() => setSettingsOpen(false), []);
 
   const handleInspectFromPanel = (photoId: number) => {
     setFilter("all");
@@ -629,17 +639,16 @@ export default function App() {
     <div className="w-full h-full flex flex-col bg-[#09090B] text-zinc-100 overflow-hidden">
       <TopBar
         sourceDir={sourceDir}
-        photoCount={photos.length}
-        config={config}
-        fsProbe={fsProbe}
+        outputDir={config.output_dir}
         activeTab={activeTab}
-        burstGroupCount={burstReport?.groups.length ?? 0}
-        duplicateGroupCount={dedupReport?.groups.length ?? 0}
-        copiedCount={counts.copied}
+        burstGroupCount={similarGroups.length}
+        duplicateGroupCount={identicalGroups.length}
         isBusy={isBusy}
-        onPickSource={handlePickSource}
-        onPickOutput={handlePickOutput}
+        onPickSource={() => void handlePickSource()}
+        onRefresh={handleRefresh}
+        onPickOutput={() => void handlePickOutput()}
         onSelectTab={setActiveTab}
+        onOpenHelp={() => setHelpOpen(true)}
         onOpenSettings={() => setSettingsOpen(true)}
       />
 
@@ -647,86 +656,18 @@ export default function App() {
         progress={progress}
         onCancel={() => {
           void cancelActiveOperation();
-          pushToast("info", "Cancelling active operation...");
+          pushToast("info", text().toast.stopping);
         }}
       />
 
       {photos.length === 0 && activeTab !== "archive" ? (
-        <main className="flex-1 flex items-center justify-center p-8 bg-[#09090B]">
-          <div className="max-w-lg w-full rounded-2xl border border-[#27272A] bg-[#111114] p-7 text-center space-y-5 shadow-2xl">
-            <div className="w-14 h-14 mx-auto rounded-2xl bg-[#18181B] border border-[#3F3F46] flex items-center justify-center text-amber-400">
-              <Aperture size={32} weight="duotone" aria-hidden="true" />
-            </div>
-            <div className="space-y-1.5">
-              <h1 className="font-display text-xl font-bold tracking-tight text-zinc-50">
-                NanoPott Photo Culler &amp; Lossless Archiver
-              </h1>
-              <p className="text-xs text-zinc-400 leading-relaxed">
-                Cull tens of thousands of JPG/JPEG/HEIF photos with persistent Zstd session catalogs, send keepers via{" "}
-                <span className="kbd-cap">M</span> zero-byte Reflink/Hardlink, compare bursts 2-Up, and pack streaming bit-exact{" "}
-                <code className="font-mono-tech text-zinc-200">.npot</code> archives.
-              </p>
-            </div>
-
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5 pt-1">
-              <button
-                type="button"
-                onClick={handlePickSource}
-                disabled={isBusy}
-                className="cursor-pointer h-10 px-4 rounded-xl bg-amber-500 hover:bg-amber-400 text-zinc-950 font-semibold text-xs flex items-center justify-center gap-2 transition-colors disabled:opacity-60"
-              >
-                <FolderOpen size={16} weight="bold" aria-hidden="true" />
-                <span>{isBusy ? "Reading photos..." : "1. Open Photo Folder"}</span>
-              </button>
-              <button
-                type="button"
-                onClick={handlePickOutput}
-                className="cursor-pointer h-10 px-4 rounded-xl bg-[#18181B] hover:bg-[#24242B] border border-[#3F3F46] text-zinc-100 font-medium text-xs flex items-center justify-center gap-2 transition-colors"
-              >
-                <FolderSimpleStar size={16} className="text-emerald-400" aria-hidden="true" />
-                <span>2. Set Output Folder (M)</span>
-              </button>
-            </div>
-
-            <div className="flex flex-wrap items-center justify-center gap-x-5 gap-y-2 text-xs">
-              {config.last_source_dir && (
-                <button
-                  type="button"
-                  onClick={() => void handleLoadSourceFolder(config.last_source_dir!)}
-                  disabled={isBusy}
-                  title={config.last_source_dir}
-                  className="cursor-pointer text-amber-300 hover:text-amber-200 flex items-center gap-1.5 disabled:opacity-50"
-                >
-                  <ClockCounterClockwise size={14} aria-hidden="true" />
-                  <span>Reopen {shortPath(config.last_source_dir, 34)}</span>
-                </button>
-              )}
-              <button
-                type="button"
-                onClick={() => setActiveTab("archive")}
-                className="cursor-pointer text-zinc-300 hover:text-white flex items-center gap-1.5"
-              >
-                <Archive size={14} aria-hidden="true" />
-                <span>Open a .npot archive</span>
-              </button>
-            </div>
-
-            <div className="pt-2 border-t border-[#22222A] grid grid-cols-3 gap-2 text-[11px] text-zinc-400 font-mono-tech">
-              <div className="flex flex-col items-center gap-1">
-                <Lightning size={15} className="text-emerald-400" aria-hidden="true" />
-                <span>Reflink / Hardlink</span>
-              </div>
-              <div className="flex flex-col items-center gap-1">
-                <CheckCircle size={15} className="text-sky-400" aria-hidden="true" />
-                <span>Lepton Bit-Exact</span>
-              </div>
-              <div className="flex flex-col items-center gap-1">
-                <Aperture size={15} className="text-amber-400" aria-hidden="true" />
-                <span>2-Up Burst + Proxy</span>
-              </div>
-            </div>
-          </div>
-        </main>
+        <Welcome
+          lastSourceDir={config.last_source_dir}
+          isBusy={isBusy}
+          onPickSource={() => void handlePickSource()}
+          onReopen={(dir) => void handleLoadSourceFolder(dir)}
+          onOpenArchive={() => setActiveTab("archive")}
+        />
       ) : (
         <main className="flex-1 min-h-0 flex flex-col overflow-hidden">
           {activeTab === "cull" && (
@@ -736,7 +677,7 @@ export default function App() {
                   photos={filteredPhotos}
                   activeId={activePhoto?.id ?? null}
                   layout="grid"
-                  onSelect={(id) => setActiveId(id)}
+                  onSelect={setActiveId}
                   onDoubleClickPhoto={(id) => {
                     setActiveId(id);
                     setGridMode(false);
@@ -755,8 +696,8 @@ export default function App() {
                     onPrev={() => navigateDelta(-1)}
                     onNext={() => navigateDelta(1)}
                     onCopyM={() => void handleCopyPhotoM()}
-                    onSetCulling={(st) => {
-                      if (activePhoto) void handleSetCulling(activePhoto.id, st);
+                    onSetCulling={(state) => {
+                      if (activePhoto) void handleSetCulling(activePhoto.id, state);
                     }}
                   />
                   <FilmstripGrid
@@ -784,27 +725,26 @@ export default function App() {
 
           {activeTab === "bursts" && (
             <BurstPanel
-              photosById={photosById}
-              burstReport={burstReport}
+              groups={similarGroups}
+              scanned={burstsScanned}
               isBusy={isBusy}
-              onRunBurstDetection={() => void handleRunBurstDetection()}
-              onAutoCullBursts={() => void handleAutoCullBursts()}
-              onCullSingleBurst={(gid, copyBest) => void handleCullSingleBurst(gid, copyBest)}
-              onWarmCache={() => void handleWarmCache()}
-              onInspectPhoto={handleInspectFromPanel}
+              onFind={() => void handleFindBursts()}
+              onKeepAllBest={() => void handleKeepAllBest()}
+              onKeepBest={(groupId, copyBest) => void handleCullSingleBurst(groupId, copyBest)}
+              onShowPhoto={handleInspectFromPanel}
               onCopyPhoto={(id) => void handleCopyPhotoM(id)}
-              onSetCulling={(id, st) => void handleSetCulling(id, st)}
+              onSetCulling={(id, state) => void handleSetCulling(id, state)}
             />
           )}
 
           {activeTab === "duplicates" && (
             <DuplicatesPanel
-              photosById={photosById}
-              dedupReport={dedupReport}
+              groups={identicalGroups}
+              scanned={duplicatesScanned}
               isBusy={isBusy}
-              onRunDedup={() => void handleRunDedup()}
-              onAutoRejectDuplicates={() => void handleAutoRejectDuplicates()}
-              onInspectPhoto={handleInspectFromPanel}
+              onFind={() => void handleFindDuplicates()}
+              onRejectExtras={() => void handleRejectExtras()}
+              onShowPhoto={handleInspectFromPanel}
             />
           )}
 
@@ -813,48 +753,19 @@ export default function App() {
               hasPhotos={photos.length > 0}
               estimate={estimate}
               packOptions={packOptions}
-              lastPackReport={lastPackReport}
-              lastProxyReport={lastProxyReport}
+              packReport={lastPackReport}
+              smallCopiesReport={lastProxyReport}
+              openArchive={openArchive}
               isBusy={isBusy}
+              onPickSource={() => void handlePickSource()}
               onUpdatePackOptions={setPackOptions}
-              onPackArchive={handlePackArchive}
-              onExportProxies={(rejectsOnly) => void handleExportProxies(rejectsOnly)}
-              onInspectArchive={async () => {
-                const path = await pickArchiveFile("Open .npot Archive");
-                if (!path) return null;
-                const manifest = await inspectNpotArchive(path);
-                return { path, manifest };
-              }}
-              onExtractEntry={async (archivePath, entryIndex) => {
-                const out = await chooseFolder("Select Destination Folder for Single Photo Restore");
-                if (!out) return null;
-                const rep = await extractNpotEntry(archivePath, entryIndex, out);
-                pushToast(
-                  "success",
-                  `Extracted ${rep.rel_path} (${rep.bit_exact ? "100% bit-exact" : "proxy"})`,
-                );
-                return rep;
-              }}
-              onVerifyArchive={async (path) => {
-                setIsBusy(true);
-                try {
-                  return await verifyNpotArchive(path);
-                } finally {
-                  setIsBusy(false);
-                  setProgress(null);
-                }
-              }}
-              onRestoreArchive={async (path, keepersOnly) => {
-                const out = await chooseFolder("Select Restore Destination Folder");
-                if (!out) return null;
-                setIsBusy(true);
-                try {
-                  return await restoreNpotArchive(path, out, keepersOnly);
-                } finally {
-                  setIsBusy(false);
-                  setProgress(null);
-                }
-              }}
+              onPack={() => void handlePackArchive()}
+              onPackAgain={() => setLastPackReport(null)}
+              onExportSmall={(only) => void handleExportSmall(only)}
+              onOpenArchive={() => void handleOpenArchive()}
+              onSaveEntry={(index) => void handleSaveEntry(index)}
+              onVerify={handleVerifyArchive}
+              onRestore={handleRestoreArchive}
             />
           )}
         </main>
@@ -864,7 +775,7 @@ export default function App() {
         <div
           role="status"
           aria-live="polite"
-          className={`fixed bottom-12 right-4 z-50 px-3.5 py-2 rounded-lg border shadow-2xl text-xs font-medium flex items-center gap-2 ${
+          className={`fixed bottom-16 right-4 z-[60] max-w-md px-4 py-3 rounded-lg border shadow-2xl text-sm font-medium flex items-center gap-2 ${
             toast.kind === "success"
               ? "bg-emerald-950/95 border-emerald-500/60 text-emerald-100"
               : toast.kind === "error"
@@ -881,13 +792,17 @@ export default function App() {
         </div>
       )}
 
+      {helpOpen && <HelpDialog onClose={closeHelp} />}
+
       {settingsOpen && (
         <SettingsModal
           config={config}
           fsProbe={fsProbe}
-          onPickOutput={() => chooseFolder("Select Output Folder")}
+          hasPhotos={photos.length > 0}
+          onPickOutput={() => chooseFolder(text().dialogs.copy)}
+          onPrepareThumbnails={handlePrepareThumbnails}
           onSave={(next) => void handleSaveSettings(next)}
-          onClose={() => setSettingsOpen(false)}
+          onClose={closeSettings}
         />
       )}
     </div>

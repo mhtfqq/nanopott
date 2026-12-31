@@ -15,7 +15,7 @@ High-speed Rust photo culler, zero-byte Reflink/Hardlink copier, and bit-exact l
   - **`.npot`** content-addressed, Zstd-indexed archive format (lossless keepers + compact ~95% smaller proxies for rejected burst frames + 0-byte deduplicated refs + full BLAKE3 verify & restore)
 - **`crates/nanopott-cli`** — Command-line tool (`analyze`, `copy`, `probe`, `pack`, `inspect`, `verify`, `restore`)
 - **`src-tauri`** — Tauri v2 desktop shell: `commands.rs` (what the UI can ask for), `state.rs` (session and background saving), `images.rs` (the `npimg://` image protocol)
-- **`src/`** — React UI; `demo.ts` holds sample data for `pnpm dev` in a browser and is never part of a build
+- **`src/`** — React UI in Indonesian and English (`i18n.ts` holds every text); `demo.ts` holds sample data for `pnpm dev` in a browser and is never part of a build
 
 ## Quick Start
 
@@ -86,3 +86,4 @@ cargo run --release -p nanopott-cli -- restore "D:/Archives/trip.npot" "D:/Resto
 - **Hardlinks share one file.** On NTFS, `M` within one drive creates a hardlink: editing the photo in the output folder also changes the original. Choose *Reflink → Independent Full Copy* in Settings if you edit in place.
 - **Your files are never overwritten by a restore or an undo.** Restore adds `_2` to the name when a different file is already there; undo keeps a copy that was edited or whose original is gone.
 - Settings, culling decisions and thumbnails live in the user profile. Set `NANOPOTT_DATA_DIR` to keep them in a folder of your choice.
+- The language button (ID / EN) is in the top bar; the first start follows the language of the system. **Refresh** (`F5`) reads the open folder again and keeps every mark.

@@ -1,5 +1,5 @@
 use crate::error::Result;
-use crate::model::{DedupReport, DuplicateGroup, PhotoEntry};
+use crate::model::{CullingState, DedupReport, DuplicateGroup, PhotoEntry};
 use rayon::prelude::*;
 use std::collections::HashMap;
 use std::fs::File;
@@ -168,5 +168,54 @@ pub fn detect_exact_duplicates(photos: &mut [PhotoEntry]) -> DedupReport {
         duplicate_file_count,
         total_wasted_bytes,
         elapsed_ms: started.elapsed().as_millis() as u64,
+    }
+}
+
+/// Marks the extra copies of every duplicate group as reject. When any of the identical files was
+/// chosen, the first file takes over that choice, so the picture itself is never lost.
+pub fn reject_duplicate_copies(photos: &mut [PhotoEntry]) {
+    let chosen: std::collections::HashSet<u32> = photos
+        .iter()
+        .filter(|p| p.culling == CullingState::Keeper)
+        .filter_map(|p| p.duplicate_group_id)
+        .collect();
+    for p in photos.iter_mut() {
+        if p.is_duplicate_secondary {
+            p.culling = CullingState::Reject;
+        } else if p.duplicate_group_id.is_some_and(|id| chosen.contains(&id)) {
+            p.culling = CullingState::Keeper;
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn rejecting_copies_keeps_one_file_of_a_chosen_photo() {
+        let dir = tempfile::tempdir().unwrap();
+        for name in ["A.jpg", "A_copy.jpg", "B.jpg", "B_copy.jpg", "C.jpg"] {
+            std::fs::write(dir.path().join(name), &name[..1]).unwrap();
+        }
+        let mut photos = crate::scan_folder(dir.path(), true).unwrap().photos;
+        detect_exact_duplicates(&mut photos);
+        // The copy was chosen and the first file rejected, as burst culling can do
+        for p in &mut photos {
+            p.culling = match p.file_name.as_str() {
+                "A.jpg" => CullingState::Reject,
+                "A_copy.jpg" => CullingState::Keeper,
+                _ => CullingState::Unreviewed,
+            };
+        }
+        reject_duplicate_copies(&mut photos);
+        for p in &photos {
+            let expected = match p.file_name.as_str() {
+                "A.jpg" => CullingState::Keeper,
+                "B.jpg" | "C.jpg" => CullingState::Unreviewed,
+                _ => CullingState::Reject,
+            };
+            assert_eq!(p.culling, expected, "{}", p.file_name);
+        }
     }
 }

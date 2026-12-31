@@ -1,5 +1,5 @@
 use nanopott_core::{
-    AppConfig, CancelToken, CopyActionRecord, PhotoEntry, ProxyCache, SessionCatalog,
+    AppConfig, CancelToken, CopyActionRecord, CullingState, PhotoEntry, ProxyCache, SessionCatalog,
 };
 use std::collections::HashMap;
 use std::path::PathBuf;
@@ -29,10 +29,25 @@ impl SessionData {
         self.photo_index.get(&id).map(|&i| &mut self.photos[i])
     }
 
-    pub fn open_folder(&mut self, source_dir: PathBuf, photos: Vec<PhotoEntry>) {
+    /// Shows the photos of a folder. Reading the open folder again keeps the undo steps, and
+    /// photos that were edited meanwhile keep their mark.
+    pub fn open_folder(&mut self, source_dir: PathBuf, mut photos: Vec<PhotoEntry>) {
+        if self.source_dir.as_ref() == Some(&source_dir) {
+            let marks: HashMap<&str, CullingState> = self
+                .photos
+                .iter()
+                .map(|p| (p.rel_path.as_str(), p.culling))
+                .collect();
+            for photo in &mut photos {
+                if let Some(&culling) = marks.get(photo.rel_path.as_str()) {
+                    photo.culling = culling;
+                }
+            }
+        } else {
+            self.undo_stack.clear();
+        }
         self.photo_index = photos.iter().enumerate().map(|(i, p)| (p.id, i)).collect();
         self.photos = photos;
-        self.undo_stack.clear();
         self.config.last_source_dir = Some(source_dir.clone());
         self.source_dir = Some(source_dir);
     }
@@ -140,7 +155,7 @@ fn lock<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use nanopott_core::{CullingState, scan_folder};
+    use nanopott_core::{CopyMethod, CullingState, scan_folder};
     use std::fs;
 
     /// Marking a photo used to spawn a Tokio task from the window thread, where no runtime
@@ -148,7 +163,7 @@ mod tests {
     #[test]
     fn decisions_are_saved_from_a_thread_without_a_runtime() {
         let dir = tempfile::tempdir().unwrap();
-        // SAFETY: the only test of this crate, so no other thread reads the environment.
+        // SAFETY: the only test of this crate that reads the environment.
         unsafe { std::env::set_var("NANOPOTT_DATA_DIR", dir.path().join("data")) };
         let photos = dir.path().join("photos");
         fs::create_dir_all(&photos).unwrap();
@@ -176,5 +191,50 @@ mod tests {
             thread::sleep(Duration::from_millis(50));
         }
         panic!("the decision was not saved: {:?}", saved());
+    }
+    #[test]
+    fn reading_the_folder_again_keeps_marks_and_undo() {
+        let dir = tempfile::tempdir().unwrap();
+        let photos = dir.path().join("photos");
+        fs::create_dir_all(&photos).unwrap();
+        fs::write(photos.join("A.jpg"), b"first").unwrap();
+        fs::write(photos.join("B.jpg"), b"second").unwrap();
+
+        let previews = ProxyCache::new(dir.path().join("previews")).unwrap();
+        let state = SharedState::new(AppConfig::default(), previews);
+        let mut session = state.session();
+        session.open_folder(photos.clone(), scan_folder(&photos, true).unwrap().photos);
+        for photo in &mut session.photos {
+            photo.culling = match photo.rel_path.as_str() {
+                "A.jpg" => CullingState::Keeper,
+                _ => CullingState::Reject,
+            };
+        }
+        let photo_id = session.photos[0].id;
+        session.undo_stack.push(CopyActionRecord {
+            photo_id,
+            source_path: photos.join("A.jpg"),
+            dest_path: dir.path().join("A.jpg"),
+            method: CopyMethod::FullCopy,
+            bytes: 5,
+            created_new_file: true,
+        });
+
+        fs::write(photos.join("A.jpg"), b"first, edited").unwrap();
+        fs::write(photos.join("C.jpg"), b"third").unwrap();
+        session.open_folder(photos.clone(), scan_folder(&photos, true).unwrap().photos);
+        assert_eq!(session.photos.len(), 3);
+        for photo in &session.photos {
+            let expected = match photo.rel_path.as_str() {
+                "A.jpg" => CullingState::Keeper,
+                "B.jpg" => CullingState::Reject,
+                _ => CullingState::Unreviewed,
+            };
+            assert_eq!(photo.culling, expected, "{}", photo.rel_path);
+        }
+        assert_eq!(session.undo_stack.len(), 1);
+
+        session.open_folder(dir.path().to_path_buf(), Vec::new());
+        assert!(session.undo_stack.is_empty());
     }
 }

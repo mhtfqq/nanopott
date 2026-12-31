@@ -1,463 +1,369 @@
-import { useState } from "react";
+import { useCallback, useState, type MouseEvent, type ReactNode } from "react";
 import {
+  Check,
   CheckCircle,
   Columns,
   Crown,
   Export,
-  Lightning,
-  MagicWand,
+  MagnifyingGlass,
   MagnifyingGlassMinus,
   MagnifyingGlassPlus,
-  Sparkle,
   StackSimple,
-  Star,
-  SunHorizon,
-  Trash,
   X,
 } from "@phosphor-icons/react";
 import { photoImageUrl } from "../api";
-import type { BurstGroup, BurstReport, CullingState, PhotoEntry } from "../types";
-import { formatBytes, formatTimestamp } from "../utils";
+import type { PhotoGroup } from "../groups";
+import { useText } from "../i18n";
+import type { CullingState, PhotoEntry } from "../types";
+import { formatTimestamp } from "../utils";
+import { Button, ConfirmButton, Dialog, EmptyState, PageHeader } from "./ui";
 
 interface BurstPanelProps {
-  photosById: Map<number, PhotoEntry>;
-  burstReport: BurstReport | null;
+  groups: PhotoGroup[];
+  scanned: boolean;
   isBusy: boolean;
-  onRunBurstDetection: () => void;
-  onAutoCullBursts: () => void;
-  onCullSingleBurst: (groupId: number, copyBestToOutput: boolean) => void;
-  onWarmCache: () => void;
-  onInspectPhoto: (id: number) => void;
+  onFind: () => void;
+  onKeepAllBest: () => void;
+  onKeepBest: (groupId: number, copyBest: boolean) => void;
+  onShowPhoto: (id: number) => void;
   onCopyPhoto: (id: number) => void;
   onSetCulling: (id: number, state: CullingState) => void;
 }
 
+/** Above this share of pure white pixels a photo is called too bright. */
+const OVEREXPOSED_PCT = 15;
+
 export function BurstPanel({
-  photosById,
-  burstReport,
+  groups,
+  scanned,
   isBusy,
-  onRunBurstDetection,
-  onAutoCullBursts,
-  onCullSingleBurst,
-  onWarmCache,
-  onInspectPhoto,
+  onFind,
+  onKeepAllBest,
+  onKeepBest,
+  onShowPhoto,
   onCopyPhoto,
   onSetCulling,
 }: BurstPanelProps) {
-  const [comparePair, setComparePair] = useState<[number, number] | null>(null);
-  const [compareZoom, setCompareZoom] = useState(false);
+  const text = useText();
+  const t = text.bursts;
+  const [comparing, setComparing] = useState<number | null>(null);
+  const closeCompare = useCallback(() => setComparing(null), []);
 
-  const openTopTwoCompare = (group: BurstGroup) => {
-    const frames = group.photo_ids
-      .map((id) => photosById.get(id))
-      .filter((p): p is PhotoEntry => Boolean(p))
-      .sort((a, b) => (b.sharpness ?? 0) - (a.sharpness ?? 0));
-    if (frames.length >= 2) {
-      setComparePair([frames[0].id, frames[1].id]);
-      setCompareZoom(false);
-    }
-  };
+  if (groups.length === 0) {
+    return (
+      <EmptyState
+        icon={scanned ? CheckCircle : StackSimple}
+        title={scanned ? t.noneTitle : t.emptyTitle}
+        text={scanned ? t.noneText : t.emptyText}
+      >
+        <Button
+          tone={scanned ? "secondary" : "primary"}
+          size="lg"
+          icon={MagnifyingGlass}
+          disabled={isBusy}
+          onClick={onFind}
+        >
+          {scanned ? t.findAgain : t.find}
+        </Button>
+      </EmptyState>
+    );
+  }
 
-  const leftPhoto = comparePair ? photosById.get(comparePair[0]) ?? null : null;
-  const rightPhoto = comparePair ? photosById.get(comparePair[1]) ?? null : null;
+  const photoCount = groups.reduce((sum, g) => sum + g.photos.length, 0);
+  const compared = groups.find((g) => g.id === comparing);
 
   return (
-    <div className="flex-1 min-h-0 flex flex-col bg-[#09090B]">
-      {/* Action Header */}
-      <div className="shrink-0 px-5 py-3.5 border-b border-[#27272A] bg-[#111114] flex flex-wrap items-center justify-between gap-3">
-        <div>
-          <h2 className="font-display text-sm font-semibold text-zinc-100 flex items-center gap-2">
-            <StackSimple size={17} className="text-amber-400" weight="duotone" aria-hidden="true" />
-            Burst Sequence Culling &amp; Focus Ranking
-          </h2>
-          <p className="text-xs text-zinc-400 mt-0.5">
-            EXIF + 64-bit dHash burst clustering with Laplacian sharpness, highlight-clipping penalty, and 2-Up focus compare.
-          </p>
-        </div>
-
-        <div className="flex flex-wrap items-center gap-2">
-          {burstReport && burstReport.groups.length > 0 && (
-            <div className="px-3 py-1.5 rounded-lg bg-[#18181B] border border-[#27272A] text-xs font-mono-tech text-zinc-300">
-              {burstReport.groups.length} bursts ·{" "}
-              <span className="text-amber-400 font-semibold">
-                {formatBytes(burstReport.total_reclaimable_bytes)}
-              </span>{" "}
-              cullable
-            </div>
-          )}
-
-          <button
-            type="button"
-            onClick={onWarmCache}
-            disabled={isBusy}
-            title="Pre-generate disk thumbnails in parallel for instant 60fps browsing"
-            className="cursor-pointer h-8 px-3 rounded-lg bg-[#18181B] hover:bg-[#27272A] border border-[#2E2E36] text-xs font-medium text-zinc-300 flex items-center gap-1.5 transition-colors disabled:opacity-50"
-          >
-            <Lightning size={14} className="text-sky-400" aria-hidden="true" />
-            <span>Pre-warm Cache</span>
-          </button>
-
-          <button
-            type="button"
-            onClick={onRunBurstDetection}
-            disabled={isBusy}
-            className="cursor-pointer h-8 px-3 rounded-lg bg-[#18181B] hover:bg-[#27272A] border border-[#3F3F46] text-xs font-medium text-zinc-100 flex items-center gap-1.5 transition-colors disabled:opacity-50"
-          >
-            <Sparkle size={14} className="text-amber-400" aria-hidden="true" />
-            <span>{burstReport ? "Re-scan Bursts" : "Detect Bursts"}</span>
-          </button>
-
-          {burstReport && burstReport.groups.length > 0 && (
-            <button
-              type="button"
-              onClick={onAutoCullBursts}
-              disabled={isBusy}
-              className="cursor-pointer h-8 px-3 rounded-lg bg-amber-500 hover:bg-amber-400 text-zinc-950 text-xs font-semibold flex items-center gap-1.5 transition-colors disabled:opacity-50"
-            >
-              <MagicWand size={14} weight="bold" aria-hidden="true" />
-              <span>Keep Sharpest &amp; Proxy All</span>
-            </button>
-          )}
-        </div>
-      </div>
-
-      {/* Content */}
-      <div className="flex-1 min-h-0 overflow-y-auto p-5 space-y-4">
-        {!burstReport ? (
-          <div className="h-full min-h-[280px] flex flex-col items-center justify-center text-center gap-3">
-            <StackSimple size={44} weight="thin" className="text-zinc-600" aria-hidden="true" />
-            <div>
-              <p className="text-sm text-zinc-200 font-medium">No burst analysis run yet</p>
-              <p className="text-xs text-zinc-400 mt-1 max-w-md">
-                Click <strong className="text-zinc-200">Detect Bursts</strong> to cluster rapid shutter shots, score focus sharpness, flag blown highlights, and compare top frames 2-Up.
-              </p>
-            </div>
-            <button
-              type="button"
-              onClick={onRunBurstDetection}
-              disabled={isBusy}
-              className="cursor-pointer h-9 px-4 rounded-lg bg-amber-500 hover:bg-amber-400 text-zinc-950 text-xs font-semibold flex items-center gap-2 transition-colors"
-            >
-              <Sparkle size={15} weight="fill" aria-hidden="true" />
-              <span>Run Parallel Burst Detection</span>
-            </button>
-          </div>
-        ) : burstReport.groups.length === 0 ? (
-          <div className="h-64 flex flex-col items-center justify-center text-zinc-400 gap-2">
-            <CheckCircle size={36} className="text-emerald-400" weight="duotone" aria-hidden="true" />
-            <p className="text-sm text-zinc-200">No burst sequences detected with current sensitivity.</p>
-            <p className="text-xs text-zinc-500">
-              You can widen the timestamp gap or dHash distance in Settings.
-            </p>
-          </div>
-        ) : (
-          burstReport.groups.map((group) => {
-            const frames = group.photo_ids
-              .map((id) => photosById.get(id))
-              .filter((p): p is PhotoEntry => Boolean(p));
-            const maxSharp = Math.max(...frames.map((f) => f.sharpness ?? 1), 1);
-
-            return (
-              <section
-                key={group.group_id}
-                className="rounded-xl border border-[#27272A] bg-[#111114] overflow-hidden"
-              >
-                <div className="px-4 py-2.5 border-b border-[#222228] bg-[#141418] flex flex-wrap items-center justify-between gap-2 text-xs">
-                  <div className="flex items-center gap-2.5">
-                    <span className="font-mono-tech font-semibold text-amber-400">
-                      Burst #{group.group_id}
-                    </span>
-                    <span className="text-zinc-400">{frames.length} frames</span>
-                    <span className="font-mono-tech text-zinc-500">
-                      {formatTimestamp(group.start_ms)}
-                    </span>
-                    <span className="font-mono-tech text-emerald-400 hidden sm:inline">
-                      Reclaim ~{formatBytes(group.reclaimable_bytes)}
-                    </span>
-                  </div>
-
-                  {/* Per-Burst Pro Actions */}
-                  <div className="flex items-center gap-1.5">
-                    {frames.length >= 2 && (
-                      <button
-                        type="button"
-                        onClick={() => openTopTwoCompare(group)}
-                        className="cursor-pointer h-7 px-2.5 rounded-md bg-[#1C1C22] hover:bg-[#27272F] border border-[#32323C] text-zinc-200 text-[11px] font-medium flex items-center gap-1.5 transition-colors"
-                      >
-                        <Columns size={13} className="text-amber-400" aria-hidden="true" />
-                        <span>Compare Top 2</span>
-                      </button>
-                    )}
-                    <button
-                      type="button"
-                      onClick={() => onCullSingleBurst(group.group_id, false)}
-                      className="cursor-pointer h-7 px-2.5 rounded-md bg-sky-500/15 hover:bg-sky-500/25 border border-sky-500/40 text-sky-200 text-[11px] font-medium flex items-center gap-1 transition-colors"
-                    >
-                      <Star size={12} weight="fill" aria-hidden="true" />
-                      <span>Keep Best</span>
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => onCullSingleBurst(group.group_id, true)}
-                      title="Copy sharpest frame to Output (M) via Reflink/Hardlink and mark all other frames in this burst as Reject/Proxy"
-                      className="cursor-pointer h-7 px-2.5 rounded-md bg-emerald-500 hover:bg-emerald-400 text-zinc-950 text-[11px] font-semibold flex items-center gap-1 transition-colors"
-                    >
-                      <Export size={12} weight="bold" aria-hidden="true" />
-                      <span>Copy Best (M) &amp; Proxy Rest</span>
-                    </button>
-                  </div>
-                </div>
-
-                <div className="p-3 grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5 xl:grid-cols-6 gap-3">
-                  {frames.map((frame) => {
-                    const sharpPct = Math.round(((frame.sharpness ?? 0) / maxSharp) * 100);
-                    const blownHighlights = (frame.highlight_clip_pct ?? 0) > 15;
-                    return (
-                      <div
-                        key={frame.id}
-                        className={`rounded-lg overflow-hidden border bg-[#0D0D10] flex flex-col ${
-                          frame.is_burst_best
-                            ? "border-amber-400/80"
-                            : frame.culling === "reject"
-                              ? "border-rose-500/40"
-                              : "border-[#27272A]"
-                        }`}
-                      >
-                        <button
-                          type="button"
-                          onClick={() => onInspectPhoto(frame.id)}
-                          className="cursor-pointer relative aspect-[3/2] w-full bg-black overflow-hidden"
-                        >
-                          <img
-                            src={photoImageUrl(frame, "thumb")}
-                            alt={frame.file_name}
-                            loading="lazy"
-                            className={`w-full h-full object-cover ${
-                              frame.culling === "reject" ? "opacity-45 grayscale-[40%]" : ""
-                            }`}
-                          />
-                          {frame.is_burst_best && (
-                            <span className="absolute top-1.5 left-1.5 px-1.5 py-0.5 rounded bg-amber-500 text-zinc-950 font-mono-tech text-[10px] font-bold flex items-center gap-1 shadow">
-                              <Crown size={11} weight="fill" aria-hidden="true" />
-                              BEST
-                            </span>
-                          )}
-                          {blownHighlights && (
-                            <span
-                              title={`${frame.highlight_clip_pct?.toFixed(1)}% blown highlights`}
-                              className="absolute bottom-1.5 left-1.5 px-1.5 py-0.5 rounded bg-orange-500/90 text-zinc-950 font-mono-tech text-[9px] font-bold flex items-center gap-0.5"
-                            >
-                              <SunHorizon size={10} weight="fill" aria-hidden="true" />
-                              CLIP {Math.round(frame.highlight_clip_pct ?? 0)}%
-                            </span>
-                          )}
-                          {frame.copied_to_output && (
-                            <span className="absolute top-1.5 right-1.5 px-1.5 py-0.5 rounded bg-emerald-500 text-zinc-950 font-mono-tech text-[10px] font-bold">
-                              M
-                            </span>
-                          )}
-                        </button>
-
-                        <div className="p-2 space-y-1.5">
-                          <div className="flex items-center justify-between text-[11px] font-mono-tech">
-                            <span className="text-zinc-200 truncate">{frame.file_name}</span>
-                            <span className="text-zinc-500 shrink-0 ml-1">
-                              {formatBytes(frame.size_bytes)}
-                            </span>
-                          </div>
-
-                          <div className="space-y-0.5">
-                            <div className="flex justify-between text-[10px] font-mono-tech text-zinc-400">
-                              <span>Sharpness</span>
-                              <span>
-                                {Math.round(frame.sharpness ?? 0)} ({sharpPct}%)
-                              </span>
-                            </div>
-                            <div className="h-1.5 rounded-full bg-zinc-800 overflow-hidden">
-                              <div
-                                style={{ width: `${sharpPct}%` }}
-                                className={`h-full rounded-full ${
-                                  frame.is_burst_best ? "bg-amber-400" : "bg-zinc-500"
-                                }`}
-                              />
-                            </div>
-                          </div>
-
-                          <div className="flex items-center gap-1 pt-1">
-                            <button
-                              type="button"
-                              onClick={() => onCopyPhoto(frame.id)}
-                              title="Copy to Output Folder (M)"
-                              className="cursor-pointer flex-1 h-6 rounded bg-emerald-500/15 hover:bg-emerald-500/30 border border-emerald-500/40 text-emerald-300 text-[10px] font-semibold flex items-center justify-center gap-1 transition-colors"
-                            >
-                              <Export size={11} aria-hidden="true" />
-                              M
-                            </button>
-                            <button
-                              type="button"
-                              onClick={() => onSetCulling(frame.id, "keeper")}
-                              title="Mark Keeper (Lossless Archive)"
-                              className={`cursor-pointer flex-1 h-6 rounded text-[10px] font-semibold flex items-center justify-center border transition-colors ${
-                                frame.culling === "keeper"
-                                  ? "bg-sky-500 text-zinc-950 border-sky-400"
-                                  : "bg-[#18181B] hover:bg-[#232329] border-[#2E2E36] text-zinc-300"
-                              }`}
-                            >
-                              <Star
-                                size={11}
-                                weight={frame.culling === "keeper" ? "fill" : "regular"}
-                                aria-hidden="true"
-                              />
-                            </button>
-                            <button
-                              type="button"
-                              onClick={() => onSetCulling(frame.id, "reject")}
-                              title="Mark Reject (Store as Small Proxy)"
-                              className={`cursor-pointer flex-1 h-6 rounded text-[10px] font-semibold flex items-center justify-center border transition-colors ${
-                                frame.culling === "reject"
-                                  ? "bg-rose-500 text-white border-rose-400"
-                                  : "bg-[#18181B] hover:bg-[#232329] border-[#2E2E36] text-zinc-300"
-                              }`}
-                            >
-                              <Trash
-                                size={11}
-                                weight={frame.culling === "reject" ? "fill" : "regular"}
-                                aria-hidden="true"
-                              />
-                            </button>
-                          </div>
-                        </div>
-                      </div>
-                    );
-                  })}
-                </div>
-              </section>
-            );
-          })
-        )}
-      </div>
-
-      {/* 2-Up Side-by-Side Burst Focus Comparator Modal */}
-      {leftPhoto && rightPhoto && (
-        <div
-          role="dialog"
-          aria-modal="true"
-          aria-label="2-Up Burst Focus Comparison"
-          className="fixed inset-0 z-50 bg-black/85 backdrop-blur-md flex flex-col p-4"
+    <div className="flex-1 min-h-0 flex flex-col">
+      <PageHeader title={t.title} text={t.text}>
+        <span className="text-sm text-zinc-300 mr-1">{t.summary(groups.length)}</span>
+        <Button icon={MagnifyingGlass} disabled={isBusy} onClick={onFind}>
+          {t.findAgain}
+        </Button>
+        <ConfirmButton
+          tone="primary"
+          icon={Crown}
+          disabled={isBusy}
+          confirm={t.keepAllConfirm(photoCount)}
+          onClick={onKeepAllBest}
         >
-          <div className="h-11 shrink-0 flex items-center justify-between px-3 border-b border-[#27272A] bg-[#111114] rounded-t-xl">
-            <div className="flex items-center gap-2 text-xs">
-              <Columns size={16} className="text-amber-400" aria-hidden="true" />
-              <span className="font-display font-semibold text-zinc-100">
-                2-Up Focus Comparison — Burst #{leftPhoto.burst_group_id}
-              </span>
-            </div>
-            <div className="flex items-center gap-2">
-              <button
-                type="button"
-                onClick={() => setCompareZoom((z) => !z)}
-                className={`cursor-pointer h-7 px-2.5 rounded-md text-xs font-medium border flex items-center gap-1.5 ${
-                  compareZoom
-                    ? "bg-amber-500/25 border-amber-400 text-amber-200"
-                    : "bg-[#18181B] border-[#3F3F46] text-zinc-200"
-                }`}
-              >
-                {compareZoom ? (
-                  <MagnifyingGlassMinus size={14} aria-hidden="true" />
-                ) : (
-                  <MagnifyingGlassPlus size={14} aria-hidden="true" />
-                )}
-                <span>{compareZoom ? "Fit Frame" : "Zoom 200% Center"}</span>
-              </button>
-              <button
-                type="button"
-                onClick={() => setComparePair(null)}
-                aria-label="Close comparison"
-                className="cursor-pointer w-7 h-7 rounded-md hover:bg-[#27272A] text-zinc-400 hover:text-white flex items-center justify-center"
-              >
-                <X size={16} aria-hidden="true" />
-              </button>
-            </div>
-          </div>
+          {t.keepAll}
+        </ConfirmButton>
+      </PageHeader>
 
-          <div className="flex-1 min-h-0 grid grid-cols-2 gap-3 p-3 bg-[#09090B] rounded-b-xl border-x border-b border-[#27272A]">
-            {[leftPhoto, rightPhoto].map((p, idx) => (
-              <div
-                key={p.id}
-                className="min-h-0 flex flex-col rounded-lg border border-[#27272A] bg-[#111114] overflow-hidden"
-              >
-                <div className="px-3 py-2 border-b border-[#222228] flex items-center justify-between text-xs font-mono-tech">
-                  <div className="flex items-center gap-2 truncate">
-                    <span className="text-zinc-400">#{idx + 1}</span>
-                    <span className="text-zinc-100 font-semibold truncate">{p.file_name}</span>
-                    {p.is_burst_best && (
-                      <span className="px-1.5 py-0.5 rounded bg-amber-500 text-zinc-950 text-[10px] font-bold">
-                        SHARPEST
-                      </span>
-                    )}
-                  </div>
-                  <div className="flex items-center gap-3 shrink-0">
-                    <span className="text-amber-300">Focus {Math.round(p.sharpness ?? 0)}</span>
-                    {p.highlight_clip_pct !== null && (
-                      <span
-                        className={
-                          p.highlight_clip_pct > 15 ? "text-orange-400" : "text-zinc-400"
-                        }
-                      >
-                        Clip {p.highlight_clip_pct.toFixed(1)}%
-                      </span>
-                    )}
-                  </div>
-                </div>
-
-                <div className="flex-1 min-h-0 bg-black flex items-center justify-center overflow-hidden p-2">
-                  <img
-                    src={photoImageUrl(p, compareZoom ? "full" : "preview")}
-                    alt={p.file_name}
-                    style={compareZoom ? { transform: "scale(2.2)" } : undefined}
-                    className="max-w-full max-h-full object-contain transition-transform duration-150"
-                  />
-                </div>
-
-                <div className="p-2.5 border-t border-[#222228] flex items-center gap-2">
-                  <button
-                    type="button"
-                    onClick={() => onCopyPhoto(p.id)}
-                    className="cursor-pointer flex-1 h-8 rounded-lg bg-emerald-500 hover:bg-emerald-400 text-zinc-950 font-semibold text-xs flex items-center justify-center gap-1.5"
-                  >
-                    <Export size={14} weight="bold" aria-hidden="true" />
-                    <span>{p.copied_to_output ? "Copied (M)" : "Copy to Output (M)"}</span>
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => onSetCulling(p.id, "keeper")}
-                    className={`cursor-pointer h-8 px-3 rounded-lg text-xs font-medium border flex items-center gap-1 ${
-                      p.culling === "keeper"
-                        ? "bg-sky-500 text-zinc-950 border-sky-400 font-semibold"
-                        : "bg-[#18181B] border-[#3F3F46] text-zinc-200"
-                    }`}
-                  >
-                    <Star size={13} weight="fill" aria-hidden="true" />
-                    <span>Keeper</span>
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => onSetCulling(p.id, "reject")}
-                    className={`cursor-pointer h-8 px-3 rounded-lg text-xs font-medium border flex items-center gap-1 ${
-                      p.culling === "reject"
-                        ? "bg-rose-500 text-white border-rose-400 font-semibold"
-                        : "bg-[#18181B] border-[#3F3F46] text-zinc-200"
-                    }`}
-                  >
-                    <Trash size={13} weight="fill" aria-hidden="true" />
-                    <span>Reject</span>
-                  </button>
-                </div>
+      <div className="flex-1 min-h-0 overflow-y-auto p-5 space-y-5">
+        {groups.map((group) => (
+          <section
+            key={group.id}
+            className="rounded-xl border border-[#27272A] bg-[#111114] overflow-hidden"
+          >
+            <div className="px-4 py-3 border-b border-[#222228] flex flex-wrap items-center justify-between gap-2">
+              <h2 className="text-sm font-semibold text-zinc-50">
+                {t.group(group.id)}
+                <span className="font-normal text-zinc-400 ml-2">
+                  {text.common.photos(group.photos.length)}
+                  {" · "}
+                  {formatTimestamp(group.photos[0].captured_ms ?? group.photos[0].modified_ms)}
+                </span>
+              </h2>
+              <div className="flex flex-wrap items-center gap-1.5">
+                <Button size="sm" tone="quiet" icon={Columns} onClick={() => setComparing(group.id)}>
+                  {t.compare}
+                </Button>
+                <Button size="sm" disabled={isBusy} onClick={() => onKeepBest(group.id, false)}>
+                  {t.keepBest}
+                </Button>
+                <Button
+                  size="sm"
+                  disabled={isBusy}
+                  title={t.copyBestHint}
+                  onClick={() => onKeepBest(group.id, true)}
+                >
+                  {t.copyBest}
+                </Button>
               </div>
-            ))}
-          </div>
-        </div>
+            </div>
+            <div className="p-3 grid grid-cols-3 lg:grid-cols-4 xl:grid-cols-5 2xl:grid-cols-6 gap-3">
+              {group.photos.map((photo) => (
+                <BurstTile
+                  key={photo.id}
+                  photo={photo}
+                  best={group.best}
+                  onShow={() => onShowPhoto(photo.id)}
+                >
+                  <PhotoActions
+                    photo={photo}
+                    onCopy={() => onCopyPhoto(photo.id)}
+                    onSetCulling={(state) => onSetCulling(photo.id, state)}
+                  />
+                </BurstTile>
+              ))}
+            </div>
+          </section>
+        ))}
+      </div>
+
+      {compared && (
+        <Compare
+          group={compared}
+          onClose={closeCompare}
+          onCopyPhoto={onCopyPhoto}
+          onSetCulling={onSetCulling}
+        />
       )}
+    </div>
+  );
+}
+
+/** The two sharpest photos next to each other; zoomed in, both show the same spot. */
+function Compare({
+  group,
+  onClose,
+  onCopyPhoto,
+  onSetCulling,
+}: {
+  group: PhotoGroup;
+  onClose: () => void;
+  onCopyPhoto: (id: number) => void;
+  onSetCulling: (id: number, state: CullingState) => void;
+}) {
+  const t = useText();
+  const [zoomed, setZoomed] = useState(false);
+  const [spot, setSpot] = useState({ x: 50, y: 50 });
+  const [scale, setScale] = useState(1);
+
+  const followMouse = (e: MouseEvent<HTMLDivElement>) => {
+    if (!zoomed) return;
+    const box = e.currentTarget.getBoundingClientRect();
+    setSpot({
+      x: ((e.clientX - box.left) / box.width) * 100,
+      y: ((e.clientY - box.top) / box.height) * 100,
+    });
+  };
+  const pair = [...group.photos]
+    .sort((a, b) => (b.sharpness ?? 0) - (a.sharpness ?? 0))
+    .slice(0, 2);
+
+  return (
+    <Dialog
+      wide
+      title={t.bursts.compareTitle(group.id)}
+      onClose={onClose}
+      actions={
+        <Button
+          size="sm"
+          icon={zoomed ? MagnifyingGlassMinus : MagnifyingGlassPlus}
+          onClick={() => setZoomed((z) => !z)}
+        >
+          {zoomed ? t.viewer.fit : t.viewer.actualSize}
+        </Button>
+      }
+    >
+      <div className="flex-1 min-w-0 grid grid-cols-2 gap-3 p-3">
+        {pair.map((photo) => (
+          <div key={photo.id} className="min-w-0 min-h-0 flex flex-col gap-2">
+            <div
+              onMouseMove={followMouse}
+              onClick={() => setZoomed((z) => !z)}
+              className={`flex-1 min-h-0 bg-black rounded-lg overflow-hidden flex items-center justify-center ${
+                zoomed ? "cursor-zoom-out" : "cursor-zoom-in"
+              }`}
+            >
+              <img
+                src={photoImageUrl(photo, zoomed ? "full" : "preview")}
+                alt={photo.file_name}
+                onLoad={({ currentTarget: img }) => {
+                  const pixels = Math.max(photo.width ?? 0, img.naturalWidth);
+                  setScale(Math.max(1, pixels / (img.offsetWidth * window.devicePixelRatio)));
+                }}
+                style={
+                  zoomed
+                    ? { transform: `scale(${scale})`, transformOrigin: `${spot.x}% ${spot.y}%` }
+                    : undefined
+                }
+                className="max-w-full max-h-full object-contain"
+              />
+            </div>
+            <Sharpness photo={photo} best={group.best} />
+            <PhotoActions
+              photo={photo}
+              onCopy={() => onCopyPhoto(photo.id)}
+              onSetCulling={(state) => onSetCulling(photo.id, state)}
+            />
+          </div>
+        ))}
+      </div>
+    </Dialog>
+  );
+}
+
+function BurstTile({
+  photo,
+  best,
+  onShow,
+  children,
+}: {
+  photo: PhotoEntry;
+  best: PhotoEntry;
+  onShow: () => void;
+  children: ReactNode;
+}) {
+  const t = useText();
+  const clipped = photo.highlight_clip_pct ?? 0;
+  return (
+    <div
+      className={`rounded-lg overflow-hidden border bg-[#0D0D10] ${
+        photo === best ? "border-amber-400/80" : "border-[#27272A]"
+      }`}
+    >
+      <button
+        type="button"
+        onClick={onShow}
+        className="cursor-pointer relative block aspect-[3/2] w-full bg-black"
+      >
+        <img
+          src={photoImageUrl(photo, "thumb")}
+          alt={photo.file_name}
+          loading="lazy"
+          className={`w-full h-full object-contain ${
+            photo.culling === "reject" ? "opacity-40" : ""
+          }`}
+        />
+        <span className="absolute top-1.5 left-1.5 flex flex-col items-start gap-1">
+          {photo === best && (
+            <span className="px-1.5 py-0.5 rounded bg-amber-500 text-zinc-950 text-xs font-semibold flex items-center gap-1">
+              <Crown size={12} weight="fill" aria-hidden="true" />
+              {t.marks.sharpest}
+            </span>
+          )}
+          {clipped > OVEREXPOSED_PCT && (
+            <span
+              title={t.bursts.overexposedHint(clipped.toFixed(0))}
+              className="px-1.5 py-0.5 rounded bg-black/75 text-orange-200 text-xs"
+            >
+              {t.bursts.overexposed}
+            </span>
+          )}
+        </span>
+      </button>
+      <div className="p-2 space-y-2">
+        <Sharpness photo={photo} best={best} />
+        {children}
+      </div>
+    </div>
+  );
+}
+
+function Sharpness({ photo, best }: { photo: PhotoEntry; best: PhotoEntry }) {
+  const t = useText().bursts;
+  const top = Math.max(best.sharpness ?? 0, 0.001);
+  const pct = Math.min(100, Math.round(((photo.sharpness ?? 0) / top) * 100));
+  return (
+    <div className="space-y-1 text-xs">
+      <div className="truncate text-zinc-200" title={photo.file_name}>
+        {photo.file_name}
+      </div>
+      <div className="flex items-center gap-2 text-zinc-400">
+        <span>{t.sharpness}</span>
+        <span className="flex-1 h-1.5 rounded-full bg-zinc-800 overflow-hidden">
+          <span
+            style={{ width: `${pct}%` }}
+            className={`block h-full ${photo === best ? "bg-amber-400" : "bg-zinc-500"}`}
+          />
+        </span>
+        <span>{pct}%</span>
+      </div>
+    </div>
+  );
+}
+
+function PhotoActions({
+  photo,
+  onCopy,
+  onSetCulling,
+}: {
+  photo: PhotoEntry;
+  onCopy: () => void;
+  onSetCulling: (state: CullingState) => void;
+}) {
+  const t = useText().marks;
+  const kept = photo.culling === "keeper";
+  const rejected = photo.culling === "reject";
+  const base =
+    "cursor-pointer flex-1 min-w-0 h-8 rounded-md text-xs font-medium flex items-center justify-center gap-1 border transition-colors";
+  const idle = "bg-[#18181B] hover:bg-[#28282F] border-[#33333B] text-zinc-200";
+  return (
+    <div className="flex gap-1">
+      <button
+        type="button"
+        title={t.keepHint}
+        aria-pressed={kept}
+        onClick={() => onSetCulling(kept ? "unreviewed" : "keeper")}
+        className={`${base} ${kept ? "bg-sky-500 border-sky-500 text-zinc-950" : idle}`}
+      >
+        <Check size={13} weight="bold" aria-hidden="true" />
+        {t.keep}
+      </button>
+      <button
+        type="button"
+        title={t.rejectHint}
+        aria-pressed={rejected}
+        onClick={() => onSetCulling(rejected ? "unreviewed" : "reject")}
+        className={`${base} ${rejected ? "bg-rose-500 border-rose-500 text-white" : idle}`}
+      >
+        <X size={13} weight="bold" aria-hidden="true" />
+        {t.reject}
+      </button>
+      <button
+        type="button"
+        onClick={onCopy}
+        aria-pressed={photo.copied_to_output}
+        className={`${base} ${
+          photo.copied_to_output ? "bg-emerald-500 border-emerald-500 text-zinc-950" : idle
+        }`}
+      >
+        <Export size={13} weight="bold" aria-hidden="true" />
+        {photo.copied_to_output ? t.copied : t.copy}
+      </button>
     </div>
   );
 }

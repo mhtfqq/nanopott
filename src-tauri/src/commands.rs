@@ -202,18 +202,20 @@ pub async fn scan_source_folder(
 ) -> CommandResult<ScanResult> {
     let state = state.inner().clone();
     blocking(move || {
-        state.save_now();
         let recursive = state.session().config.recursive_scan;
         let mut scan = scan_folder(&path, recursive)?;
+        // Marks made while the scan was running belong to the folder that is still open
+        state.save_now();
         if let Some(catalog) = SessionCatalog::load_for_source(&scan.source_dir) {
             scan.restored_from_catalog = catalog.apply_to_photos(&mut scan.photos);
         }
-        // Decisions made while the scan was running still belong to the previous folder
-        state.save_now();
         let mut session = state.session();
-        session.open_folder(scan.source_dir.clone(), scan.photos.clone());
+        session.open_folder(scan.source_dir.clone(), scan.photos);
+        scan.photos = session.photos.clone();
         // Only the "last folder" shortcut depends on this, so a failure is not worth an error
         let _ = session.config.save_default();
+        drop(session);
+        state.request_save();
         Ok(scan)
     })
     .await
@@ -364,9 +366,12 @@ pub async fn cull_single_burst(
 pub async fn auto_reject_duplicates(
     state: State<'_, SharedState>,
 ) -> CommandResult<Vec<PhotoUpdateDelta>> {
+    let mut photos = state.session().photos.clone();
+    nanopott_core::reject_duplicate_copies(&mut photos);
+    let marks = by_id(photos);
     Ok(update_photos(state.inner(), |p| {
-        if p.is_duplicate_secondary {
-            p.culling = CullingState::Reject;
+        if let Some(new) = marks.get(&p.id) {
+            p.culling = new.culling;
         }
     }))
 }
@@ -376,7 +381,7 @@ pub async fn export_proxies_batch(
     app: AppHandle,
     state: State<'_, SharedState>,
     output_dir: PathBuf,
-    rejects_only: bool,
+    only: Option<CullingState>,
 ) -> CommandResult<BatchProxyReport> {
     let state = state.inner().clone();
     let cancel = state.begin_operation();
@@ -389,12 +394,16 @@ pub async fn export_proxies_batch(
                 session.config.proxy_quality,
             )
         };
+        let photos: Vec<_> = photos
+            .into_iter()
+            .filter(|p| only.is_none_or(|state| p.culling == state))
+            .collect();
         export_batch_proxies(
             &photos,
             &output_dir,
             max_dimension,
             quality,
-            rejects_only,
+            false,
             &cancel,
             &progress_to(app),
         )

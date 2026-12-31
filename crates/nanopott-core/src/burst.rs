@@ -315,6 +315,8 @@ pub fn detect_bursts_with_progress(
                 score(&photos[a])
                     .partial_cmp(&score(&photos[b]))
                     .unwrap_or(std::cmp::Ordering::Equal)
+                    // Of identical files the first one wins
+                    .then(b.cmp(&a))
             })
             .unwrap();
 

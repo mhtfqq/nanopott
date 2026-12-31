@@ -1,4 +1,4 @@
-import type { CopyMethod } from "./types";
+import { locale, text } from "./i18n";
 
 export function formatBytes(bytes: number): string {
   if (!Number.isFinite(bytes) || bytes <= 0) return "0 B";
@@ -9,44 +9,37 @@ export function formatBytes(bytes: number): string {
     val /= 1024;
     i++;
   }
-  return i === 0 ? `${Math.round(val)} B` : `${val.toFixed(val >= 100 ? 1 : 2)} ${units[i]}`;
+  const digits = i === 0 || val >= 100 ? 0 : 1;
+  return `${val.toLocaleString(locale(), { maximumFractionDigits: digits })} ${units[i]}`;
+}
+
+export function formatPercent(value: number): string {
+  return value.toLocaleString(locale(), { maximumFractionDigits: 0 });
 }
 
 export function formatTimestamp(ms: number | null): string {
-  if (!ms) return "No EXIF date";
+  if (!ms) return text().noDate;
   const d = new Date(ms);
-  return d.toLocaleString(undefined, {
+  return d.toLocaleString(locale(), {
     year: "numeric",
     month: "short",
     day: "2-digit",
     hour: "2-digit",
     minute: "2-digit",
-    second: "2-digit",
     hour12: false,
   });
 }
 
-export function shortPath(path: string | null, maxLen = 36): string {
-  if (!path) return "Not set";
+/** Last part of a path: the name of the file or folder. */
+export function baseName(path: string): string {
+  return path.split(/[\\/]/).filter(Boolean).pop() ?? path;
+}
+
+export function shortPath(path: string, maxLen = 36): string {
   if (path.length <= maxLen) return path;
   const parts = path.replace(/\\/g, "/").split("/").filter(Boolean);
   if (parts.length <= 2) return `...${path.slice(-(maxLen - 3))}`;
   return `${parts[0]}/.../${parts.slice(-2).join("/")}`;
-}
-
-export function copyMethodLabel(method: CopyMethod | null): string {
-  switch (method) {
-    case "reflink":
-      return "REFLINK · 0 B";
-    case "hardlink":
-      return "HARDLINK · 0 B";
-    case "full_copy":
-      return "COPIED";
-    case "already_identical":
-      return "ALREADY IN OUTPUT";
-    default:
-      return "COPIED";
-  }
 }
 
 /** Tauri commands reject with a plain string, everything else with an `Error`. */

@@ -33,7 +33,7 @@ pub use decoder::{
     apply_exif_orientation, decode_photo, decode_photo_bytes, decode_preview_image,
     resize_longest_edge,
 };
-pub use dedup::{detect_exact_duplicates, full_blake3, partial_blake3};
+pub use dedup::{detect_exact_duplicates, full_blake3, partial_blake3, reject_duplicate_copies};
 pub use error::{NanopottError, Result};
 pub use model::{
     ArchiveSavingsEstimate, BurstGroup, BurstReport, CopyMethod, CullingState, DedupReport,
