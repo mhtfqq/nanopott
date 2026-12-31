@@ -1,0 +1,16 @@
+[package]
+name = "nanopott-cli"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+description = "Command-line interface for NanoPott photo culling, reflink copy, and lossless archiving"
+
+[[bin]]
+name = "nanopott"
+path = "src/main.rs"
+
+[dependencies]
+anyhow = { workspace = true }
+clap = { version = "4.5", features = ["derive"] }
+nanopott-core = { path = "../nanopott-core" }
+serde_json = { workspace = true }

@@ -1,0 +1,7 @@
+/target
+/dist
+/node_modules
+/.DS_Store
+*.npot
+*.log
+/src-tauri/gen/schemas
