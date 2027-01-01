@@ -1,3 +1,4 @@
+import { memo } from "react";
 import {
   Aperture,
   Archive,
@@ -34,7 +35,7 @@ interface TopBarProps {
 
 const LANGUAGES: Language[] = ["id", "en"];
 
-export function TopBar({
+export const TopBar = memo(function TopBar({
   sourceDir,
   outputDir,
   activeTab,
@@ -184,7 +185,7 @@ export function TopBar({
       </div>
     </header>
   );
-}
+});
 
 function IconButton({
   icon: IconShape,

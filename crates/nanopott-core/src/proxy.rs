@@ -1,7 +1,9 @@
 use crate::decoder::{
-    apply_exif_orientation, decode_photo_resized, decode_preview_image, resize_longest_edge,
+    Damage, apply_exif_orientation, decode_bytes_resized, decode_photo_resized,
+    decode_preview_image, resize_longest_edge,
 };
 use crate::error::{NanopottError, Result};
+use crate::files::write_beside;
 use crate::model::{CullingState, PhotoEntry, PhotoFormat};
 use crate::mpf;
 use crate::progress::{CancelToken, PhotoCounter, ProgressCallback, ProgressUpdate};
@@ -21,6 +23,9 @@ pub struct BatchProxyReport {
     pub output_dir: PathBuf,
     pub exported_count: usize,
     pub failed_count: usize,
+    /// The photos without a small copy, each with the reason.
+    #[serde(default)]
+    pub failures: Vec<String>,
     pub total_original_bytes: u64,
     pub total_proxy_bytes: u64,
     pub saved_bytes: u64,
@@ -55,8 +60,20 @@ pub fn generate_proxy_bytes(
     max_dimension: u32,
     quality: u8,
 ) -> Result<Vec<u8>> {
-    // Strict decoding on purpose: a proxy can be the only copy that is kept
-    let img = decode_photo_resized(path, format, orientation, max_dimension)?;
+    let img = decode_photo_resized(path, format, orientation, max_dimension, Damage::Tolerate)?;
+    encode_proxy_jpeg(&img, quality)
+}
+
+/// The small copy that an archive keeps instead of the photo. Made from the same bytes that were
+/// read for the archive, and only when the whole picture is there.
+pub(crate) fn archive_proxy_bytes(
+    bytes: &[u8],
+    format: PhotoFormat,
+    orientation: u16,
+    max_dimension: u32,
+    quality: u8,
+) -> Result<Vec<u8>> {
+    let img = decode_bytes_resized(bytes, format, orientation, max_dimension, Damage::Refuse)?;
     encode_proxy_jpeg(&img, quality)
 }
 
@@ -79,7 +96,8 @@ fn small_copy_bytes(photo: &PhotoEntry, max_dimension: u32, quality: u8) -> Resu
 }
 
 /// Exports compact lossy proxies for the given photos (all or rejects-only) in parallel
-/// with cooperative cancellation and live progress reporting.
+/// with cooperative cancellation and live progress reporting. Files that are there already, such
+/// as the copies of another folder with the same photo names, are never replaced.
 pub fn export_batch_proxies(
     photos: &[PhotoEntry],
     output_dir: &Path,
@@ -105,43 +123,37 @@ pub fn export_batch_proxies(
 
     let total = targets.len();
     let mut exported_count = 0usize;
-    let mut failed_count = 0usize;
+    let mut failures = Vec::new();
     let mut total_original_bytes = 0u64;
     let mut total_proxy_bytes = 0u64;
 
     let counter = PhotoCounter::start("proxy", total, progress);
 
-    let results: Vec<(u64, Result<u64>)> = targets
+    let results: Vec<(&PhotoEntry, Result<u64>)> = targets
         .par_iter()
         .map(|(p, name)| {
             if cancel.is_cancelled() {
-                return (p.size_bytes, Err(NanopottError::Cancelled));
+                return (*p, Err(NanopottError::Cancelled));
             }
             let res = (|| -> Result<u64> {
                 let bytes = small_copy_bytes(p, max_dimension, quality)?;
-                let dest = output_dir.join(name);
-                if let Some(parent) = dest.parent() {
-                    fs::create_dir_all(parent)?;
-                }
-                let tmp = dest.with_extension("jpg.tmp");
-                fs::write(&tmp, &bytes)?;
-                fs::rename(&tmp, &dest)?;
+                write_beside(&output_dir.join(name), &bytes)?;
                 Ok(bytes.len() as u64)
             })();
             counter.one_done();
-            (p.size_bytes, res)
+            (*p, res)
         })
         .collect();
 
-    for (orig, res) in results {
+    for (photo, res) in results {
         match res {
             Ok(written) => {
                 exported_count += 1;
-                total_original_bytes += orig;
+                total_original_bytes += photo.size_bytes;
                 total_proxy_bytes += written;
             }
             Err(NanopottError::Cancelled) => return Err(NanopottError::Cancelled),
-            Err(_) => failed_count += 1,
+            Err(e) => failures.push(format!("{}: {e}", photo.rel_path)),
         }
     }
 
@@ -166,7 +178,8 @@ pub fn export_batch_proxies(
     Ok(BatchProxyReport {
         output_dir: output_dir.to_path_buf(),
         exported_count,
-        failed_count,
+        failed_count: failures.len(),
+        failures,
         total_original_bytes,
         total_proxy_bytes,
         saved_bytes,

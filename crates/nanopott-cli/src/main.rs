@@ -1,12 +1,12 @@
 use anyhow::Result;
 use clap::{Parser, Subcommand};
 use nanopott_core::{
-    AppConfig, CancelToken, PackOptions, auto_cull_bursts, copy_photo_to_output, detect_bursts,
-    detect_exact_duplicates, export_batch_proxies, extract_single_entry, noop_progress,
-    pack_archive, probe_filesystem_capability, read_archive_manifest, restore_archive, scan_folder,
-    verify_archive,
+    AppConfig, CancelToken, PackOptions, ScanResult, auto_cull_bursts, copy_photo_to_output,
+    detect_bursts, detect_exact_duplicates, export_batch_proxies, extract_single_entry,
+    noop_progress, pack_archive, probe_filesystem_capability, read_archive_manifest,
+    restore_archive, scan_folder, verify_archive,
 };
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::time::Instant;
 
 #[derive(Parser)]
@@ -109,6 +109,34 @@ fn format_bytes(bytes: u64) -> String {
     }
 }
 
+/// Lists what went wrong and ends the program with exit code 1, so that scripts notice it.
+fn fail_if_any(failures: &[String]) {
+    if failures.is_empty() {
+        return;
+    }
+    for failure in failures {
+        eprintln!("FAIL: {failure}");
+    }
+    std::process::exit(1);
+}
+
+/// Scans with all subfolders and says what could not be read.
+fn scan(source: &Path) -> Result<ScanResult> {
+    let scan = scan_folder(source, true)?;
+    for skipped in &scan.skipped {
+        eprintln!("SKIPPED: {skipped}");
+    }
+    Ok(scan)
+}
+
+/// Ends with exit code 1 when photos of the folder are missing in the result.
+fn fail_if_skipped(scan: &ScanResult) {
+    if !scan.skipped.is_empty() {
+        eprintln!("{} photos or folders are missing", scan.skipped.len());
+        std::process::exit(1);
+    }
+}
+
 fn main() -> Result<()> {
     let cli = Cli::parse();
 
@@ -119,7 +147,7 @@ fn main() -> Result<()> {
             burst_dhash,
             json,
         } => {
-            let mut scan = scan_folder(&source, true)?;
+            let mut scan = scan(&source)?;
             let dedup = detect_exact_duplicates(&mut scan.photos);
             let bursts = detect_bursts(&mut scan.photos, burst_gap, burst_dhash);
 
@@ -185,7 +213,7 @@ fn main() -> Result<()> {
             max_dim,
             quality,
         } => {
-            let scan = scan_folder(&source, true)?;
+            let scan = scan(&source)?;
             let cancel = CancelToken::new();
             let rep = export_batch_proxies(
                 &scan.photos,
@@ -205,6 +233,8 @@ fn main() -> Result<()> {
                 rep.output_dir.display(),
                 rep.elapsed_ms
             );
+            fail_if_any(&rep.failures);
+            fail_if_skipped(&scan);
         }
         Commands::Pack {
             source,
@@ -215,7 +245,7 @@ fn main() -> Result<()> {
             proxy_quality,
         } => {
             let cfg = AppConfig::load_default();
-            let mut scan = scan_folder(&source, true)?;
+            let mut scan = scan(&source)?;
             detect_exact_duplicates(&mut scan.photos);
             if !keep_bursts {
                 detect_bursts(
@@ -253,6 +283,7 @@ fn main() -> Result<()> {
                 report.deduplicated_count,
                 report.skipped_rejects
             );
+            fail_if_skipped(&scan);
         }
         Commands::Inspect { archive, list } => {
             let manifest = read_archive_manifest(&archive)?;
@@ -310,12 +341,7 @@ fn main() -> Result<()> {
                 "Verified {}/{} entries in {} ms (parallel)",
                 report.verified_ok, report.total_entries, report.elapsed_ms
             );
-            if !report.failures.is_empty() {
-                for f in &report.failures {
-                    eprintln!("FAIL: {f}");
-                }
-                std::process::exit(1);
-            }
+            fail_if_any(&report.failures);
         }
         Commands::Restore {
             archive,
@@ -332,6 +358,7 @@ fn main() -> Result<()> {
                 report.output_dir.display(),
                 report.elapsed_ms
             );
+            fail_if_any(&report.failures);
         }
         Commands::Benchmark {
             source,
@@ -339,7 +366,7 @@ fn main() -> Result<()> {
             proxy_quality,
         } => {
             let total_start = Instant::now();
-            let mut scan = scan_folder(&source, true)?;
+            let mut scan = scan(&source)?;
             let dedup = detect_exact_duplicates(&mut scan.photos);
             let bursts = detect_bursts(&mut scan.photos, 2.5, 16);
 

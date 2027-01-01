@@ -21,10 +21,6 @@ impl CancelToken {
         self.flag.store(true, Ordering::SeqCst);
     }
 
-    pub fn reset(&self) {
-        self.flag.store(false, Ordering::SeqCst);
-    }
-
     #[inline]
     pub fn is_cancelled(&self) -> bool {
         self.flag.load(Ordering::Relaxed)
@@ -41,7 +37,6 @@ pub struct ProgressUpdate {
     pub bytes_output: u64,
     pub message: String,
     pub done: bool,
-    pub cancelled: bool,
 }
 
 impl ProgressUpdate {
@@ -59,7 +54,6 @@ impl ProgressUpdate {
             bytes_output: 0,
             message: message.into(),
             done: false,
-            cancelled: false,
         }
     }
 }

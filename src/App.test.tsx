@@ -1,0 +1,141 @@
+// The whole window with the sample data instead of the backend.
+import { cleanup, configure, render, screen, waitFor, within } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
+import { afterEach, beforeEach, expect, it, vi } from "vitest";
+import App from "./App";
+import * as api from "./api";
+import { setLanguage, text } from "./i18n";
+
+vi.mock("./api", async (original) => ({ ...(await original<typeof import("./api")>()) }));
+
+configure({ getElementError: (message) => new Error(message ?? "") });
+const user = userEvent.setup();
+
+/** The number on a filter button of the footer. */
+function count(filter: "all" | "unreviewed" | "kept" | "rejected" | "copied"): number {
+  const footer = within(screen.getByRole("contentinfo"));
+  const button = footer.getByRole("button", { name: new RegExp(`^${text().footer[filter]}\\s*\\d`) });
+  return Number(/\d+$/.exec(button.textContent ?? "")?.[0]);
+}
+
+async function openSampleFolder() {
+  render(<App archiveToOpen={null} />);
+  await waitFor(() => expect(count("all")).toBe(16));
+}
+
+beforeEach(async () => {
+  setLanguage("en");
+  await api.prepareRuntime();
+  await api.closeFolder();
+  await api.setOutputDir("D:/Photos/Selected_Output");
+  // jsdom does not scroll
+  Element.prototype.scrollTo = () => {};
+});
+afterEach(cleanup);
+
+it("marks and unmarks the photo on the screen", async () => {
+  await openSampleFolder();
+  await user.keyboard("k");
+  await waitFor(() => expect(count("kept")).toBe(1));
+  await user.keyboard("{ArrowRight}x");
+  await waitFor(() => expect(count("rejected")).toBe(1));
+  expect(count("unreviewed")).toBe(14);
+  await user.keyboard("x");
+  await waitFor(() => expect(count("rejected")).toBe(0));
+});
+
+it("shows no mark that was not saved", async () => {
+  await openSampleFolder();
+  vi.spyOn(api, "setPhotoCulling").mockRejectedValue("disk full");
+  await user.keyboard("k");
+  expect(await screen.findByText(/disk full/)).toBeTruthy();
+  expect(count("kept")).toBe(0);
+});
+
+it("stays at the same place when a photo leaves the filter", async () => {
+  await openSampleFolder();
+  const footer = within(screen.getByRole("contentinfo"));
+  await user.click(footer.getByRole("button", { name: /^Not marked/ }));
+  await user.keyboard("{ArrowRight}{ArrowRight}");
+  const mark = vi.spyOn(api, "setPhotoCulling");
+  await user.keyboard("k");
+  await waitFor(() => expect(count("kept")).toBe(1));
+  await user.keyboard("k");
+  await waitFor(() => expect(count("kept")).toBe(2));
+  expect(mark.mock.calls.map(([ids]) => ids)).toEqual([[3], [4]]);
+});
+
+it("copies a photo, keeps it, and can undo the copy", async () => {
+  await openSampleFolder();
+  await user.keyboard("m");
+  await waitFor(() => expect(count("copied")).toBe(1));
+  expect(count("kept")).toBe(1);
+  await user.keyboard("{Control>}z{/Control}");
+  await waitFor(() => expect(count("copied")).toBe(0));
+  expect(count("kept")).toBe(1);
+});
+
+it("keeps photos and marks on the screen when starting over fails", async () => {
+  await openSampleFolder();
+  await user.keyboard("k");
+  await waitFor(() => expect(count("kept")).toBe(1));
+  vi.spyOn(api, "startFolderOver").mockRejectedValue("disk full");
+  await user.click(screen.getByRole("button", { name: /Start new/ }));
+  await user.click(screen.getByText(text().startNew.again));
+  await user.click(screen.getByRole("button", { name: text().startNew.confirm }));
+  expect(await screen.findByText(/disk full/)).toBeTruthy();
+  expect(count("all")).toBe(16);
+  expect(count("kept")).toBe(1);
+});
+
+it("says which photos could not be read", async () => {
+  const scan = api.scanSourceFolder;
+  vi.spyOn(api, "scanSourceFolder").mockImplementation(async (path) => ({
+    ...(await scan(path)),
+    skipped: ["broken.jpg: no access"],
+  }));
+  await openSampleFolder();
+  expect(await screen.findByText(/broken\.jpg: no access/)).toBeTruthy();
+});
+
+it("explains that an archive is never replaced", async () => {
+  await openSampleFolder();
+  vi.spyOn(api, "pickSaveArchivePath").mockResolvedValue("D:/old.npot");
+  vi.spyOn(api, "packNpotArchive").mockRejectedValue(
+    "'D:/old.npot' already exists and is not replaced. Choose another name",
+  );
+  await user.keyboard("4");
+  await user.click(await screen.findByRole("button", { name: text().archive.create.button }));
+  expect(await screen.findByText(text().toast.archiveExists)).toBeTruthy();
+});
+
+it("asks for the archive estimate only while it can be seen", async () => {
+  const estimate = vi.spyOn(api, "estimateSavings");
+  await openSampleFolder();
+  await user.keyboard("k");
+  await waitFor(() => expect(count("kept")).toBe(1));
+  expect(estimate).not.toHaveBeenCalled();
+  await user.keyboard("4");
+  await waitFor(() => expect(estimate).toHaveBeenCalledTimes(1));
+});
+
+it("finds duplicates and similar shots and shows both on their pages", async () => {
+  await openSampleFolder();
+  await user.keyboard("2");
+  const find = screen.queryByRole("button", { name: text().bursts.find });
+  await user.click(find ?? screen.getByRole("button", { name: text().bursts.findAgain }));
+  const dialog = await screen.findByRole("dialog");
+  await waitFor(() => expect(within(dialog).queryByRole("progressbar")).toBeNull());
+  expect(dialog.textContent).toMatch(/\b2\b/);
+});
+
+it("ignores the photo keys while a dialog is open", async () => {
+  await openSampleFolder();
+  await user.click(screen.getByRole("button", { name: /Help/ }));
+  await user.keyboard("x");
+  await user.keyboard("{Escape}");
+  expect(screen.queryByRole("dialog")).toBeNull();
+  expect(count("rejected")).toBe(0);
+  await user.keyboard("x");
+  await waitFor(() => expect(count("rejected")).toBe(1));
+});

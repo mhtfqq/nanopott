@@ -25,9 +25,20 @@ export interface AppConfig {
   recursive_scan: boolean;
 }
 
-export interface PhotoEntry {
+/** What searches, marks and copies change about a photo. */
+export interface PhotoUpdateDelta {
   id: number;
-  path: string;
+  sharpness: number | null;
+  highlight_clip_pct: number | null;
+  burst_group_id: number | null;
+  is_burst_best: boolean;
+  duplicate_group_id: number | null;
+  is_duplicate_secondary: boolean;
+  culling: CullingState;
+  copied_to_output: boolean;
+}
+
+export interface PhotoEntry extends PhotoUpdateDelta {
   file_name: string;
   rel_path: string;
   format: PhotoFormat;
@@ -35,37 +46,20 @@ export interface PhotoEntry {
   modified_ms: number;
   captured_ms: number | null;
   camera_model: string | null;
-  lens_model: string | null;
   width: number | null;
   height: number | null;
-  orientation: number;
   iso: number | null;
   shutter_speed: string | null;
   aperture: string | null;
   focal_length: string | null;
-  blake3_hash: string | null;
-  dhash: number | null;
-  sharpness: number | null;
-  highlight_clip_pct: number | null;
-  shadow_clip_pct: number | null;
-  burst_group_id: number | null;
-  is_burst_best: boolean;
-  duplicate_group_id: number | null;
-  is_duplicate_secondary: boolean;
-  culling: CullingState;
-  copied_to_output: boolean;
-  copied_dest_path: string | null;
-  copied_method: CopyMethod | null;
 }
 
 export interface ScanResult {
   source_dir: string;
   photos: PhotoEntry[];
   total_bytes: number;
-  jpeg_count: number;
-  heif_count: number;
-  restored_from_catalog: number;
-  elapsed_ms: number;
+  /** Photos and folders that could not be read, each with the reason. */
+  skipped: string[];
 }
 
 export interface ProgressUpdate {
@@ -76,7 +70,6 @@ export interface ProgressUpdate {
   bytes_output: number;
   message: string;
   done: boolean;
-  cancelled: boolean;
 }
 
 export interface DuplicateGroup {
@@ -111,23 +104,6 @@ export interface BurstReport {
   total_burst_photos: number;
   total_reclaimable_bytes: number;
   elapsed_ms: number;
-}
-
-export interface PhotoUpdateDelta {
-  id: number;
-  blake3_hash: string | null;
-  dhash: number | null;
-  sharpness: number | null;
-  highlight_clip_pct: number | null;
-  shadow_clip_pct: number | null;
-  burst_group_id: number | null;
-  is_burst_best: boolean;
-  duplicate_group_id: number | null;
-  is_duplicate_secondary: boolean;
-  culling: CullingState;
-  copied_to_output: boolean;
-  copied_dest_path: string | null;
-  copied_method: CopyMethod | null;
 }
 
 export interface AnalysisResponse<R> {
@@ -166,6 +142,7 @@ export interface BatchProxyReport {
   output_dir: string;
   exported_count: number;
   failed_count: number;
+  failures: string[];
   total_original_bytes: number;
   total_proxy_bytes: number;
   saved_bytes: number;
@@ -220,26 +197,10 @@ export interface ArchiveEntry {
   format: PhotoFormat;
   role: "keeper_lossless" | "keeper_raw" | "reject_proxy" | "duplicate_ref";
   codec: "raw_pass_through" | "lepton_v1" | "jxl_lossless_v1" | "proxy_jpeg_v1";
-  original_size: number;
-  original_blake3: string;
-  captured_ms: number | null;
-  blob_offset: number;
-  blob_size: number;
-  blob_blake3: string;
-  deduplicated: boolean;
 }
 
 export interface ArchiveManifest {
-  format_version: number;
-  created_utc: string;
-  source_root: string;
-  total_entries: number;
-  unique_blobs: number;
-  total_original_bytes: number;
   total_stored_blob_bytes: number;
-  keeper_count: number;
-  reject_proxy_count: number;
-  duplicate_ref_count: number;
   entries: ArchiveEntry[];
 }
 
@@ -258,6 +219,8 @@ export interface RestoreReport {
   bit_exact_restored: number;
   proxy_restored: number;
   total_restored_bytes: number;
+  /** Damaged photos; everything else was restored. */
+  failures: string[];
   elapsed_ms: number;
 }
 

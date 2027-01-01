@@ -52,3 +52,8 @@ export function isInside(dir: string, parent: string): boolean {
   const plain = (path: string) => path.replace(/[\\/]+/g, "/").replace(/\/$/, "").toLowerCase();
   return `${plain(dir)}/`.startsWith(`${plain(parent)}/`);
 }
+
+/** Whether an operation ended because the user stopped it. */
+export function isCancelled(error: unknown): boolean {
+  return /^(operation was )?cancelled$/i.test(errorText(error));
+}

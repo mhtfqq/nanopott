@@ -1,13 +1,26 @@
 use crate::error::{NanopottError, Result};
-use crate::exif_meta::read_exif_summary;
+use crate::exif_meta::{ExifSummary, read_exif_summary};
 use crate::model::{CullingState, PhotoEntry, PhotoFormat, ScanResult};
+use rayon::iter::Either;
 use rayon::prelude::*;
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
 use std::time::{Instant, UNIX_EPOCH};
 use walkdir::WalkDir;
 
 const MAX_PHOTO_ID: u64 = (1 << 53) - 1;
+
+/// Folders of the operating system at the top of a drive or memory card. They hold no photos of
+/// the user, except deleted ones, and most of them cannot be read.
+const SYSTEM_FOLDERS: [&str; 7] = [
+    "$RECYCLE.BIN",
+    "System Volume Information",
+    ".DocumentRevisions-V100",
+    ".Spotlight-V100",
+    ".TemporaryItems",
+    ".Trashes",
+    ".fseventsd",
+];
 
 fn stable_photo_id(photo: &PhotoEntry) -> u64 {
     let mut hasher = blake3::Hasher::new();
@@ -28,7 +41,18 @@ pub(crate) fn modified_ms(meta: &std::fs::Metadata) -> i64 {
 }
 
 /// Parallel high-speed folder scanner for tens of thousands of JPG/JPEG/HEIF photos.
+/// What cannot be read is listed in `skipped`, so that missing photos never go unnoticed.
 pub fn scan_folder(source_dir: &Path, recursive: bool) -> Result<ScanResult> {
+    scan_folder_again(source_dir, recursive, &[])
+}
+
+/// Like [`scan_folder`], but photos that are still the same as in `known` are not opened again.
+pub fn scan_folder_again(
+    source_dir: &Path,
+    recursive: bool,
+    known: &[PhotoEntry],
+) -> Result<ScanResult> {
+    let known: HashMap<&Path, &PhotoEntry> = known.iter().map(|p| (p.path.as_path(), p)).collect();
     if !source_dir.is_dir() {
         return Err(NanopottError::PathNotFound(source_dir.to_path_buf()));
     }
@@ -36,11 +60,37 @@ pub fn scan_folder(source_dir: &Path, recursive: bool) -> Result<ScanResult> {
     let started = Instant::now();
     let max_depth = if recursive { usize::MAX } else { 1 };
 
-    let candidates: Vec<(PathBuf, PhotoFormat)> = WalkDir::new(source_dir)
+    let relative = |path: &Path| {
+        let relative = path.strip_prefix(source_dir).unwrap_or(path);
+        relative.to_string_lossy().replace('\\', "/")
+    };
+    let mut skipped = Vec::new();
+    let mut entries = Vec::new();
+    let walk = WalkDir::new(source_dir)
         .max_depth(max_depth)
         .follow_links(false)
         .into_iter()
-        .filter_map(|e| e.ok())
+        .filter_entry(|e| {
+            e.depth() != 1 || !SYSTEM_FOLDERS.iter().any(|name| e.file_name() == *name)
+        });
+    for entry in walk {
+        match entry {
+            Ok(entry) => entries.push(entry),
+            Err(e) => {
+                let place = e.path().map(relative).unwrap_or_default();
+                let depth = e.depth();
+                let reason = std::io::Error::from(e);
+                // Without the folder itself there is nothing to show
+                if depth == 0 {
+                    return Err(reason.into());
+                }
+                skipped.push(format!("{place}: {reason}"));
+            }
+        }
+    }
+
+    let candidates: Vec<(PathBuf, PhotoFormat)> = entries
+        .into_iter()
         .filter(|e| e.file_type().is_file())
         .filter_map(|entry| {
             let path = entry.into_path();
@@ -56,64 +106,71 @@ pub fn scan_folder(source_dir: &Path, recursive: bool) -> Result<ScanResult> {
         })
         .collect();
 
-    let mut photos: Vec<PhotoEntry> = candidates
+    let (mut photos, unreadable): (Vec<PhotoEntry>, Vec<String>) = candidates
         .into_par_iter()
-        .filter_map(|(path, format)| {
-            let meta = std::fs::metadata(&path).ok()?;
-            let size_bytes = meta.len();
-            if size_bytes == 0 {
-                return None;
-            }
-            let modified_ms = modified_ms(&meta);
+        .map(
+            |(path, format)| -> std::result::Result<PhotoEntry, String> {
+                let rel_path = relative(&path);
+                let meta = std::fs::metadata(&path).map_err(|e| format!("{rel_path}: {e}"))?;
+                let size_bytes = meta.len();
+                if size_bytes == 0 {
+                    return Err(format!("{rel_path}: the file is empty"));
+                }
+                let modified_ms = modified_ms(&meta);
 
-            let file_name = path
-                .file_name()
-                .map(|s| s.to_string_lossy().into_owned())
-                .unwrap_or_default();
+                let file_name = path
+                    .file_name()
+                    .map(|s| s.to_string_lossy().into_owned())
+                    .unwrap_or_default();
 
-            let rel_path = path
-                .strip_prefix(source_dir)
-                .unwrap_or(&path)
-                .to_string_lossy()
-                .replace('\\', "/");
+                let unchanged = known
+                    .get(path.as_path())
+                    .filter(|p| p.size_bytes == size_bytes && p.modified_ms == modified_ms);
+                let exif = match unchanged {
+                    Some(photo) => ExifSummary::of(photo),
+                    None => read_exif_summary(&path, format),
+                };
 
-            let exif = read_exif_summary(&path, format);
-
-            Some(PhotoEntry {
-                id: 0,
-                path,
-                file_name,
-                rel_path,
-                format,
-                size_bytes,
-                modified_ms,
-                captured_ms: exif.captured_ms,
-                camera_model: exif.camera_model,
-                lens_model: exif.lens_model,
-                width: exif.width,
-                height: exif.height,
-                orientation: exif.orientation,
-                iso: exif.iso,
-                shutter_speed: exif.shutter_speed,
-                aperture: exif.aperture,
-                focal_length: exif.focal_length,
-                blake3_hash: None,
-                dhash: None,
-                sharpness: None,
-                scored_from_preview: false,
-                highlight_clip_pct: None,
-                shadow_clip_pct: None,
-                burst_group_id: None,
-                is_burst_best: false,
-                duplicate_group_id: None,
-                is_duplicate_secondary: false,
-                culling: CullingState::Unreviewed,
-                copied_to_output: false,
-                copied_dest_path: None,
-                copied_method: None,
-            })
-        })
-        .collect();
+                Ok(PhotoEntry {
+                    id: 0,
+                    path,
+                    file_name,
+                    rel_path,
+                    format,
+                    size_bytes,
+                    modified_ms,
+                    captured_ms: exif.captured_ms,
+                    camera_model: exif.camera_model,
+                    lens_model: exif.lens_model,
+                    width: exif.width,
+                    height: exif.height,
+                    orientation: exif.orientation,
+                    iso: exif.iso,
+                    shutter_speed: exif.shutter_speed,
+                    aperture: exif.aperture,
+                    focal_length: exif.focal_length,
+                    blake3_hash: None,
+                    dhash: None,
+                    sharpness: None,
+                    scored_from_preview: false,
+                    highlight_clip_pct: None,
+                    shadow_clip_pct: None,
+                    burst_group_id: None,
+                    is_burst_best: false,
+                    duplicate_group_id: None,
+                    is_duplicate_secondary: false,
+                    culling: CullingState::Unreviewed,
+                    copied_to_output: false,
+                    copied_dest_path: None,
+                    copied_method: None,
+                })
+            },
+        )
+        .partition_map(|photo| match photo {
+            Ok(photo) => Either::Left(photo),
+            Err(reason) => Either::Right(reason),
+        });
+    skipped.extend(unreadable);
 
     // Sort chronologically (capture timestamp -> modified time -> relative path) for burst detection & smooth culling
     photos.par_sort_unstable_by(|a, b| {
@@ -146,6 +203,7 @@ pub fn scan_folder(source_dir: &Path, recursive: bool) -> Result<ScanResult> {
         jpeg_count,
         heif_count,
         restored_from_catalog: 0,
+        skipped,
         elapsed_ms: started.elapsed().as_millis() as u64,
     })
 }

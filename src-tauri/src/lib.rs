@@ -48,7 +48,7 @@ pub fn run() {
                 && window.state::<Launch>().is_extracting()
             {
                 // The page closes the window itself once the half-filled folder is gone
-                window.state::<SharedState>().cancel.cancel();
+                window.state::<SharedState>().cancel_operations();
                 api.prevent_close();
             }
         })
@@ -66,41 +66,42 @@ pub fn run() {
         })
         .invoke_handler(tauri::generate_handler![
             commands::cancel_active_operation,
-            commands::get_config,
-            commands::save_config,
-            commands::set_output_dir,
-            commands::probe_copy_capability,
-            commands::scan_source_folder,
-            commands::close_folder,
-            commands::start_folder_over,
-            commands::run_dedup,
-            commands::run_burst_detection,
-            commands::set_photo_culling,
-            commands::auto_cull_bursts,
-            commands::cull_single_burst,
-            commands::auto_reject_duplicates,
-            commands::export_proxies_batch,
-            commands::warm_thumbnails_cache,
-            commands::copy_photo_m,
-            commands::undo_last_copy,
-            commands::estimate_savings,
-            commands::pack_npot_archive,
-            commands::inspect_npot_archive,
-            commands::extract_npot_entry,
-            commands::verify_npot_archive,
-            commands::restore_npot_archive,
-            commands::launch_request,
-            commands::extract_launched_archive,
-            commands::show_folder,
-            commands::close_app,
-            commands::file_menu_status,
-            commands::set_file_menu,
+            commands::folder::get_config,
+            commands::folder::save_config,
+            commands::folder::set_output_dir,
+            commands::folder::probe_copy_capability,
+            commands::folder::scan_source_folder,
+            commands::folder::close_folder,
+            commands::folder::start_folder_over,
+            commands::search::run_dedup,
+            commands::search::run_burst_detection,
+            commands::marks::set_photo_culling,
+            commands::marks::auto_cull_bursts,
+            commands::marks::cull_single_burst,
+            commands::marks::auto_reject_duplicates,
+            commands::small_copies::export_proxies_batch,
+            commands::small_copies::warm_thumbnails_cache,
+            commands::marks::copy_photo_m,
+            commands::marks::undo_last_copy,
+            commands::archive::estimate_savings,
+            commands::archive::pack_npot_archive,
+            commands::archive::inspect_npot_archive,
+            commands::archive::extract_npot_entry,
+            commands::archive::verify_npot_archive,
+            commands::archive::restore_npot_archive,
+            commands::system::launch_request,
+            commands::system::extract_launched_archive,
+            commands::system::show_folder,
+            commands::system::close_app,
+            commands::system::file_menu_status,
+            commands::system::set_file_menu,
         ])
         .build(context)
         .expect("error while starting NanoPott");
 
     app.run(move |_app, event| {
         if matches!(event, RunEvent::Exit) {
+            state.stop_operations();
             state.save_now();
         }
     });

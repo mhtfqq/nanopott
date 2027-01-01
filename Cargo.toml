@@ -14,7 +14,7 @@ license = "MIT"
 [workspace.dependencies]
 anyhow = "1.0"
 blake3 = "1.8"
-chrono = { version = "0.4", features = ["serde"] }
+chrono = "0.4"
 directories = "6.0"
 fast_image_resize = { version = "6.2", features = ["image"] }
 image = { version = "0.25", default-features = false, features = ["jpeg", "png", "webp"] }
@@ -29,3 +29,12 @@ thiserror = "2.0"
 walkdir = "3.1"
 zstd = "0.13"
 zune-jpeg = "0.5"
+
+# Picture and compression code is many times slower without this, which made the tests slow
+[profile.dev.package]
+blake3 = { opt-level = 3 }
+fast_image_resize = { opt-level = 3 }
+image = { opt-level = 3 }
+jpeg-encoder = { opt-level = 3 }
+lepton_jpeg = { opt-level = 3 }
+zune-jpeg = { opt-level = 3 }

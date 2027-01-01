@@ -1,4 +1,4 @@
-import { useEffect, useRef } from "react";
+import { memo, useEffect, useRef } from "react";
 import { useVirtualizer } from "@tanstack/react-virtual";
 import { Check, CopySimple, Crown, Export, StackSimple, X } from "@phosphor-icons/react";
 import { photoImageUrl } from "../api";
@@ -8,15 +8,15 @@ import { formatBytes } from "../utils";
 
 interface FilmstripGridProps {
   photos: PhotoEntry[];
-  activeId: number | null;
+  activeIndex: number;
   layout: "filmstrip" | "grid";
   onSelect: (photoId: number) => void;
   onDoubleClickPhoto?: (photoId: number) => void;
 }
 
-export function FilmstripGrid({
+export const FilmstripGrid = memo(function FilmstripGrid({
   photos,
-  activeId,
+  activeIndex,
   layout,
   onSelect,
   onDoubleClickPhoto,
@@ -27,7 +27,7 @@ export function FilmstripGrid({
     return (
       <FilmstripHorizontal
         photos={photos}
-        activeId={activeId}
+        activeIndex={activeIndex}
         parentRef={parentRef}
         onSelect={onSelect}
       />
@@ -37,22 +37,22 @@ export function FilmstripGrid({
   return (
     <VirtualizedContactSheet
       photos={photos}
-      activeId={activeId}
+      activeIndex={activeIndex}
       parentRef={parentRef}
       onSelect={onSelect}
       onDoubleClickPhoto={onDoubleClickPhoto}
     />
   );
-}
+});
 
 function FilmstripHorizontal({
   photos,
-  activeId,
+  activeIndex,
   parentRef,
   onSelect,
 }: {
   photos: PhotoEntry[];
-  activeId: number | null;
+  activeIndex: number;
   parentRef: React.RefObject<HTMLDivElement | null>;
   onSelect: (id: number) => void;
 }) {
@@ -64,13 +64,11 @@ function FilmstripHorizontal({
     overscan: 8,
   });
 
-  const activeIdx = photos.findIndex((p) => p.id === activeId);
-
   useEffect(() => {
-    if (activeIdx >= 0) {
-      virtualizer.scrollToIndex(activeIdx, { align: "auto" });
+    if (activeIndex >= 0) {
+      virtualizer.scrollToIndex(activeIndex, { align: "auto" });
     }
-  }, [activeIdx, virtualizer]);
+  }, [activeIndex, virtualizer]);
 
   return (
     <div
@@ -86,7 +84,7 @@ function FilmstripHorizontal({
       >
         {virtualizer.getVirtualItems().map((item) => {
           const photo = photos[item.index];
-          const selected = photo.id === activeId;
+          const selected = item.index === activeIndex;
           return (
             <div
               key={photo.id}
@@ -103,7 +101,7 @@ function FilmstripHorizontal({
                 photo={photo}
                 selected={selected}
                 compact
-                onClick={() => onSelect(photo.id)}
+                onSelect={onSelect}
               />
             </div>
           );
@@ -115,13 +113,13 @@ function FilmstripHorizontal({
 
 function VirtualizedContactSheet({
   photos,
-  activeId,
+  activeIndex,
   parentRef,
   onSelect,
   onDoubleClickPhoto,
 }: {
   photos: PhotoEntry[];
-  activeId: number | null;
+  activeIndex: number;
   parentRef: React.RefObject<HTMLDivElement | null>;
   onSelect: (id: number) => void;
   onDoubleClickPhoto?: (id: number) => void;
@@ -164,14 +162,14 @@ function VirtualizedContactSheet({
               }}
               className="grid grid-cols-6 gap-3"
             >
-              {rowPhotos.map((photo) => (
+              {rowPhotos.map((photo, column) => (
                 <PhotoTile
                   key={photo.id}
                   photo={photo}
-                  selected={photo.id === activeId}
+                  selected={startIdx + column === activeIndex}
                   compact={false}
-                  onClick={() => onSelect(photo.id)}
-                  onDoubleClick={() => onDoubleClickPhoto?.(photo.id)}
+                  onSelect={onSelect}
+                  onDoubleClick={onDoubleClickPhoto}
                 />
               ))}
             </div>
@@ -182,18 +180,18 @@ function VirtualizedContactSheet({
   );
 }
 
-function PhotoTile({
+const PhotoTile = memo(function PhotoTile({
   photo,
   selected,
   compact,
-  onClick,
+  onSelect,
   onDoubleClick,
 }: {
   photo: PhotoEntry;
   selected: boolean;
   compact: boolean;
-  onClick: () => void;
-  onDoubleClick?: () => void;
+  onSelect: (photoId: number) => void;
+  onDoubleClick?: (photoId: number) => void;
 }) {
   const t = useText().marks;
   const accentColor = photo.copied_to_output
@@ -207,8 +205,8 @@ function PhotoTile({
   return (
     <button
       type="button"
-      onClick={onClick}
-      onDoubleClick={onDoubleClick}
+      onClick={() => onSelect(photo.id)}
+      onDoubleClick={() => onDoubleClick?.(photo.id)}
       className={`cursor-pointer w-full h-full rounded-lg overflow-hidden relative flex flex-col bg-[#141418] border transition-colors text-left ${
         selected
           ? "border-amber-400 ring-2 ring-amber-400/50"
@@ -290,4 +288,4 @@ function PhotoTile({
       </div>
     </button>
   );
-}
+});

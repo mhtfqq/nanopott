@@ -1,4 +1,4 @@
-import { useEffect, useState, type MouseEvent, type ReactNode, type SyntheticEvent } from "react";
+import { memo, useEffect, useState, type MouseEvent, type ReactNode, type SyntheticEvent } from "react";
 import {
   ArrowLeft,
   ArrowRight,
@@ -32,7 +32,7 @@ interface LoupeViewerProps {
   onSetCulling: (state: CullingState) => void;
 }
 
-export function LoupeViewer({
+export const LoupeViewer = memo(function LoupeViewer({
   photo,
   neighbors,
   indexInView,
@@ -258,7 +258,7 @@ export function LoupeViewer({
       </div>
     </div>
   );
-}
+});
 
 function Badge({
   icon: IconShape,

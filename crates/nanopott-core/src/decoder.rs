@@ -1,7 +1,9 @@
 use crate::error::{NanopottError, Result};
 use crate::exif_meta::extract_embedded_exif_thumbnail;
 use crate::heif;
+use crate::memory::reserve;
 use crate::model::PhotoFormat;
+use crate::proxy::encode_proxy_jpeg;
 use fast_image_resize::images::Image as FirImage;
 use fast_image_resize::{IntoImageView, PixelType, ResizeAlg, ResizeOptions, Resizer};
 use image::{DynamicImage, ImageBuffer, Rgb};
@@ -12,23 +14,23 @@ use zune_jpeg::zune_core::bytestream::ZCursor;
 use zune_jpeg::zune_core::colorspace::ColorSpace;
 use zune_jpeg::zune_core::options::DecoderOptions;
 
-/// Decodes a JPEG or HEIF photo into a upright `DynamicImage`.
-pub fn decode_photo(path: &Path, format: PhotoFormat, orientation: u16) -> Result<DynamicImage> {
-    decode_photo_bytes(&fs::read(path)?, format, orientation)
-}
-
-/// Same as [`decode_photo`] for a photo that is already in memory.
-pub fn decode_photo_bytes(
-    bytes: &[u8],
-    format: PhotoFormat,
-    orientation: u16,
-) -> Result<DynamicImage> {
+/// Decodes a JPEG or HEIF photo into an upright picture.
+fn decode_photo_bytes(bytes: &[u8], format: PhotoFormat, orientation: u16) -> Result<DynamicImage> {
     match format {
         PhotoFormat::Jpeg => {
             decode_jpeg_bytes_fast(bytes).map(|img| apply_exif_orientation(img, orientation))
         }
         PhotoFormat::Heif => heif::decode(bytes),
     }
+}
+
+/// What to do with a photo whose picture data is damaged or ends too early.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Damage {
+    /// Show what there is; the rest stays gray
+    Tolerate,
+    /// Fail: for judging photos and for small copies that replace the original
+    Refuse,
 }
 
 /// Decodes a photo and shrinks it to `max_dimension`. Turning the picture upright comes last:
@@ -38,21 +40,50 @@ pub fn decode_photo_resized(
     format: PhotoFormat,
     orientation: u16,
     max_dimension: u32,
+    damage: Damage,
 ) -> Result<DynamicImage> {
-    decode_bytes_resized(&fs::read(path)?, format, orientation, max_dimension)
+    decode_bytes_resized(&fs::read(path)?, format, orientation, max_dimension, damage)
 }
 
-fn decode_bytes_resized(
+pub(crate) fn decode_bytes_resized(
     bytes: &[u8],
     format: PhotoFormat,
     orientation: u16,
     max_dimension: u32,
+    damage: Damage,
 ) -> Result<DynamicImage> {
+    let _memory = reserve(decoded_bytes(bytes, format));
     match format {
-        PhotoFormat::Jpeg => resize_longest_edge(&decode_jpeg_bytes_fast(bytes)?, max_dimension)
-            .map(|img| apply_exif_orientation(img, orientation)),
+        PhotoFormat::Jpeg => {
+            let img = match damage {
+                Damage::Tolerate => decode_jpeg_bytes_fast(bytes)?,
+                Damage::Refuse => decode_complete_jpeg(bytes)?,
+            };
+            resize_longest_edge(&img, max_dimension)
+                .map(|img| apply_exif_orientation(img, orientation))
+        }
         PhotoFormat::Heif => resize_longest_edge(&heif::decode(bytes)?, max_dimension),
     }
+}
+
+/// Memory for the pixels of a photo while it is decoded and converted.
+fn decoded_bytes(bytes: &[u8], format: PhotoFormat) -> u64 {
+    let guess = bytes.len() as u64 * 10;
+    if format != PhotoFormat::Jpeg {
+        return guess;
+    }
+    let mut decoder = JpegDecoder::new(ZCursor::new(bytes));
+    match (decoder.decode_headers(), decoder.info()) {
+        (Ok(()), Some(info)) => u64::from(info.width) * u64::from(info.height) * 4,
+        _ => guess,
+    }
+}
+
+/// The whole photo, upright, as a JPEG that every browser can show.
+pub fn full_size_jpeg(bytes: &[u8], format: PhotoFormat, orientation: u16) -> Result<Vec<u8>> {
+    // Turning the picture makes a second copy of it
+    let _memory = reserve(decoded_bytes(bytes, format) * 2);
+    encode_proxy_jpeg(&decode_photo_bytes(bytes, format, orientation)?, 92)
 }
 
 /// Decodes a thumbnail or viewer preview. Small sizes prefer the embedded EXIF thumbnail, and a
@@ -74,11 +105,13 @@ pub fn decode_preview_image(
     }
 
     let bytes = fs::read(path)?;
-    decode_bytes_resized(&bytes, format, orientation, max_dimension).or_else(|err| {
+    let shown = Damage::Tolerate;
+    decode_bytes_resized(&bytes, format, orientation, max_dimension, shown).or_else(|err| {
         heif::embedded_jpeg(&bytes)
             .filter(|_| format == PhotoFormat::Heif)
             .and_then(|jpeg| {
-                decode_bytes_resized(jpeg, PhotoFormat::Jpeg, orientation, max_dimension).ok()
+                let format = PhotoFormat::Jpeg;
+                decode_bytes_resized(jpeg, format, orientation, max_dimension, shown).ok()
             })
             .ok_or(err)
     })
@@ -118,21 +151,34 @@ fn trim_letterbox(thumb: DynamicImage, photo_size: Option<(u32, u32)>) -> Dynami
 /// Ultra-fast SIMD JPEG decoder using `zune-jpeg`, with safe fallback to the `image` crate
 /// for unusual color spaces (e.g. CMYK/YCCK).
 pub fn decode_jpeg_bytes_fast(bytes: &[u8]) -> Result<DynamicImage> {
-    let options = DecoderOptions::default().jpeg_set_out_colorspace(ColorSpace::RGB);
-    let mut decoder = JpegDecoder::new_with_options(ZCursor::new(bytes), options);
-    if let Ok(pixels) = decoder.decode()
-        && let Some(info) = decoder.info()
-        && let Some(buf) = ImageBuffer::<Rgb<u8>, Vec<u8>>::from_raw(
-            u32::from(info.width),
-            u32::from(info.height),
-            pixels,
-        )
-    {
-        return Ok(DynamicImage::ImageRgb8(buf));
-    }
-
     // Fallback for CMYK / exotic JPEG streams
-    image::load_from_memory(bytes).map_err(|e| NanopottError::Image(e.to_string()))
+    decode_rgb_jpeg(bytes, DecoderOptions::default()).or_else(|_| {
+        image::load_from_memory(bytes).map_err(|e| NanopottError::Image(e.to_string()))
+    })
+}
+
+/// Like [`decode_jpeg_bytes_fast`], but fails when a part of the picture is missing.
+fn decode_complete_jpeg(bytes: &[u8]) -> Result<DynamicImage> {
+    decode_rgb_jpeg(bytes, DecoderOptions::default().set_strict_mode(true))
+}
+
+fn decode_rgb_jpeg(bytes: &[u8], options: DecoderOptions) -> Result<DynamicImage> {
+    let options = options.jpeg_set_out_colorspace(ColorSpace::RGB);
+    let mut decoder = JpegDecoder::new_with_options(ZCursor::new(bytes), options);
+    let pixels = decoder
+        .decode()
+        .map_err(|e| NanopottError::Image(e.to_string()))?;
+    decoder
+        .info()
+        .and_then(|info| {
+            ImageBuffer::<Rgb<u8>, Vec<u8>>::from_raw(
+                u32::from(info.width),
+                u32::from(info.height),
+                pixels,
+            )
+        })
+        .map(DynamicImage::ImageRgb8)
+        .ok_or_else(|| NanopottError::Image("unexpected picture size".into()))
 }
 
 /// Applies standard EXIF orientation transforms (1..8).

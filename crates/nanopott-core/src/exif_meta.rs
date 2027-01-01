@@ -1,4 +1,4 @@
-use crate::model::PhotoFormat;
+use crate::model::{PhotoEntry, PhotoFormat};
 use chrono::{Local, NaiveDateTime};
 use exif::{In, Reader, Tag, Value};
 use std::fs::File;
@@ -17,6 +17,24 @@ pub struct ExifSummary {
     pub shutter_speed: Option<String>,
     pub aperture: Option<String>,
     pub focal_length: Option<String>,
+}
+
+impl ExifSummary {
+    /// What an earlier scan read from the same file.
+    pub(crate) fn of(photo: &PhotoEntry) -> Self {
+        Self {
+            captured_ms: photo.captured_ms,
+            camera_model: photo.camera_model.clone(),
+            lens_model: photo.lens_model.clone(),
+            width: photo.width,
+            height: photo.height,
+            orientation: photo.orientation,
+            iso: photo.iso,
+            shutter_speed: photo.shutter_speed.clone(),
+            aperture: photo.aperture.clone(),
+            focal_length: photo.focal_length.clone(),
+        }
+    }
 }
 
 /// Reads EXIF metadata quickly without decoding image pixels.

@@ -1,3 +1,4 @@
+import { memo } from "react";
 import { ArrowCounterClockwise, GridFour, Square } from "@phosphor-icons/react";
 import { locale, useText } from "../i18n";
 import type { PhotoFilter } from "../types";
@@ -15,7 +16,7 @@ interface StatusFooterProps {
 
 const ALWAYS_SHOWN: PhotoFilter[] = ["all", "unreviewed", "kept", "rejected", "copied"];
 
-export function StatusFooter({
+export const StatusFooter = memo(function StatusFooter({
   filter,
   counts,
   gridMode,
@@ -69,4 +70,4 @@ export function StatusFooter({
       </div>
     </footer>
   );
-}
+});

@@ -122,6 +122,9 @@ pub struct ScanResult {
     pub jpeg_count: usize,
     pub heif_count: usize,
     pub restored_from_catalog: usize,
+    /// Photos and folders that could not be read, each with the reason.
+    #[serde(default)]
+    pub skipped: Vec<String>,
     pub elapsed_ms: u64,
 }
 

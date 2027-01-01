@@ -1,10 +1,12 @@
 use crate::config::AppConfig;
-use crate::error::Result;
-use crate::model::{CopyMethod, CullingState, PhotoEntry};
+use crate::error::{NanopottError, Result};
+use crate::files::replace_file;
+use crate::model::{CopyMethod, CullingState, PhotoEntry, ScanResult};
 use chrono::Utc;
 use serde::{Deserialize, Serialize};
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::fs;
+use std::io::ErrorKind;
 use std::path::{Path, PathBuf};
 
 /// Version 2 scores focus on 1024 px pixels; version 1 scores came from tiny thumbnails.
@@ -88,17 +90,10 @@ impl SessionCatalog {
     }
 
     pub fn save_to(&self, path: &Path) -> Result<()> {
-        if let Some(parent) = path.parent() {
-            fs::create_dir_all(parent)?;
-        }
         let json = serde_json::to_vec(self)?;
-        let compressed = zstd::bulk::compress(&json, 3).map_err(|e| {
-            crate::error::NanopottError::Archive(format!("Catalog zstd compress failed: {e}"))
-        })?;
-        let tmp = path.with_extension("zst.tmp");
-        fs::write(&tmp, compressed)?;
-        fs::rename(&tmp, path)?;
-        Ok(())
+        let compressed = zstd::bulk::compress(&json, 3)
+            .map_err(|e| NanopottError::Archive(format!("Catalog zstd compress failed: {e}")))?;
+        replace_file(path, &compressed)
     }
 
     pub fn save_for_source(&self, source_dir: &Path) -> Result<PathBuf> {
@@ -109,20 +104,47 @@ impl SessionCatalog {
 
     pub fn load_from(path: &Path) -> Result<Self> {
         let compressed = fs::read(path)?;
-        let json = zstd::stream::decode_all(&compressed[..]).map_err(|e| {
-            crate::error::NanopottError::Archive(format!("Catalog zstd decode failed: {e}"))
-        })?;
+        let json = zstd::stream::decode_all(&compressed[..])
+            .map_err(|e| NanopottError::Archive(format!("Catalog zstd decode failed: {e}")))?;
         let catalog: Self = serde_json::from_slice(&json)?;
         Ok(catalog)
     }
 
-    pub fn load_for_source(source_dir: &Path) -> Option<Self> {
+    /// `None` when nothing was saved for this folder. A damaged file is set aside instead of being
+    /// replaced by the next save.
+    pub fn load_for_source(source_dir: &Path) -> Result<Option<Self>> {
         let path = Self::catalog_path_for(source_dir);
-        if path.exists() {
-            Self::load_from(&path).ok()
-        } else {
-            None
+        match Self::load_from(&path) {
+            Ok(catalog) => Ok(Some(catalog)),
+            Err(NanopottError::Io(e)) if e.kind() == ErrorKind::NotFound => Ok(None),
+            Err(NanopottError::Io(e)) => Err(e.into()),
+            Err(_damaged) => {
+                let _ = fs::rename(&path, path.with_extension("damaged"));
+                Ok(None)
+            }
         }
+    }
+
+    /// What is saved about photos that `scan` did not find although they may still exist: those in
+    /// subfolders when only the folder itself was read, and any photo when a part of the folder
+    /// could not be read. Saved again together with the photos that were found.
+    pub fn records_out_of_sight(self, scan: &ScanResult, recursive: bool) -> Vec<CatalogRecord> {
+        let found: HashSet<&str> = scan.photos.iter().map(|p| p.rel_path.as_str()).collect();
+        let may_exist = |r: &CatalogRecord| {
+            !scan.skipped.is_empty() || (!recursive && r.rel_path.contains('/'))
+        };
+        self.records
+            .into_iter()
+            .filter(|r| may_exist(r) && !found.contains(r.rel_path.as_str()))
+            .map(|r| CatalogRecord {
+                // The next search numbers its groups from one again
+                burst_group_id: None,
+                is_burst_best: false,
+                duplicate_group_id: None,
+                is_duplicate_secondary: false,
+                ..r
+            })
+            .collect()
     }
 
     /// Merges persisted catalog metadata onto freshly scanned photos when `(rel_path, size_bytes, modified_ms)` match.
@@ -148,8 +170,11 @@ impl SessionCatalog {
                     p.highlight_clip_pct = rec.highlight_clip_pct;
                     p.shadow_clip_pct = rec.shadow_clip_pct;
                 }
-                p.burst_group_id = rec.burst_group_id;
-                p.is_burst_best = rec.is_burst_best;
+                // Groups used to include photos that could not be decoded
+                if rec.sharpness.is_some() || self.version < CATALOG_VERSION {
+                    p.burst_group_id = rec.burst_group_id;
+                    p.is_burst_best = rec.is_burst_best;
+                }
                 p.duplicate_group_id = rec.duplicate_group_id;
                 p.is_duplicate_secondary = rec.is_duplicate_secondary;
                 p.culling = rec.culling;

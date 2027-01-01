@@ -12,9 +12,6 @@ pub enum NanopottError {
     #[error("Serialization error: {0}")]
     Serde(#[from] serde_json::Error),
 
-    #[error("Output folder is not configured yet")]
-    OutputDirNotSet,
-
     #[error("Path does not exist: {0}")]
     PathNotFound(PathBuf),
 
@@ -31,11 +28,12 @@ pub enum NanopottError {
         actual: String,
     },
 
+    /// Archives never replace a file, whatever it is.
+    #[error("'{0}' already exists and is not replaced. Choose another name")]
+    AlreadyExists(PathBuf),
+
     #[error("Operation was cancelled")]
     Cancelled,
-
-    #[error("Nothing to undo")]
-    NothingToUndo,
 }
 
 pub type Result<T> = std::result::Result<T, NanopottError>;

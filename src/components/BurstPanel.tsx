@@ -1,4 +1,4 @@
-import {
+import { memo, useMemo,
   useCallback,
   useState,
   useSyncExternalStore,
@@ -18,7 +18,7 @@ import {
   X,
 } from "@phosphor-icons/react";
 import { photoImageUrl } from "../api";
-import type { PhotoGroup } from "../groups";
+import { burstGroups, type PhotoGroup } from "../photos";
 import { useText } from "../i18n";
 import type { CullingState, PhotoEntry } from "../types";
 import { formatTimestamp } from "../utils";
@@ -26,7 +26,7 @@ import { Button, ConfirmButton, Dialog, EmptyState, PageHeader } from "./ui";
 import { VirtualRows, type VirtualRow } from "./VirtualRows";
 
 interface BurstPanelProps {
-  groups: PhotoGroup[];
+  photos: PhotoEntry[];
   scanned: boolean;
   isBusy: boolean;
   onFind: () => void;
@@ -40,8 +40,8 @@ interface BurstPanelProps {
 /** Above this share of pure white pixels a photo is called too bright. */
 const OVEREXPOSED_PCT = 15;
 
-export function BurstPanel({
-  groups,
+export const BurstPanel = memo(function BurstPanel({
+  photos,
   scanned,
   isBusy,
   onFind,
@@ -52,6 +52,7 @@ export function BurstPanel({
   onSetCulling,
 }: BurstPanelProps) {
   const text = useText();
+  const groups = useMemo(() => burstGroups(photos), [photos]);
   const t = text.bursts;
   const [comparing, setComparing] = useState<number | null>(null);
   const columns = useColumns();
@@ -183,7 +184,7 @@ export function BurstPanel({
       )}
     </div>
   );
-}
+});
 
 const COLUMNS = [
   { minWidth: 1536, columns: 6 },

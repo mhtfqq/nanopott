@@ -5,3 +5,4 @@
 *.npot
 *.log
 /src-tauri/gen/schemas
+!/crates/nanopott-core/tests/data/*.npot

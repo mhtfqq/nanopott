@@ -22,7 +22,7 @@ interface SmallCopiesDialogProps {
   run: SmallCopiesRun;
   progress: ProgressUpdate | null;
   onStop: () => void;
-  onShowFolder: () => void;
+  onShowFolder: (dir: string) => void;
   onClose: () => void;
 }
 
@@ -49,7 +49,7 @@ export function SmallCopiesDialog({
           <>
             <Button onClick={onClose}>{t.common.close}</Button>
             {result.kind !== "failed" && (
-              <Button tone="primary" icon={FolderOpen} onClick={onShowFolder}>
+              <Button tone="primary" icon={FolderOpen} onClick={() => onShowFolder(run.outputDir)}>
                 {s.showFolder}
               </Button>
             )}

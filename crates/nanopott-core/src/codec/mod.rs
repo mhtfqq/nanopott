@@ -6,7 +6,7 @@ use serde::{Deserialize, Serialize};
 /// Stable codec identifiers persisted inside `.npot` archive manifests.
 /// Modular design lets us plug in JPEG XL lossless transcode (`JxlLosslessV1`) in the future
 /// without breaking existing `.npot` archives.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum CodecId {
     /// Original raw bytes stored verbatim (used for HEIF keepers or non-standard JPEGs)

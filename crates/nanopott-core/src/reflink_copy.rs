@@ -1,6 +1,7 @@
 use crate::config::{CollisionPolicy, CopyStrategy};
 use crate::dedup::full_blake3;
 use crate::error::{NanopottError, Result};
+use crate::files::{Unfinished, no_free_name, numbered_names};
 use crate::model::CopyMethod;
 use serde::{Deserialize, Serialize};
 use std::fs;
@@ -75,7 +76,13 @@ pub fn copy_photo_to_output(
     }
 
     let replaces_file = dest_path.exists();
-    let method = place_file(source_path, &dest_path, strategy)?;
+    let unfinished = Unfinished::beside(&dest_path);
+    let method = prepare_file(source_path, unfinished.path(), strategy)?;
+    if collision == CollisionPolicy::Overwrite {
+        unfinished.replace(&dest_path)?;
+    } else {
+        unfinished.take_free_name(&dest_path)?;
+    }
     Ok(record(dest_path, method, !replaces_file))
 }
 
@@ -85,13 +92,12 @@ pub fn undo_copy_action(record: &CopyActionRecord) -> Result<bool> {
     if !record.created_new_file || !record.source_path.exists() {
         return Ok(false);
     }
-    match fs::metadata(&record.dest_path) {
-        Ok(meta) if meta.len() == record.bytes => {
-            fs::remove_file(&record.dest_path)?;
-            Ok(true)
-        }
-        _ => Ok(false),
+    // The size alone is not enough: changing a rating or a tag can keep it
+    if !has_same_content(&record.source_path, &record.dest_path).unwrap_or(false) {
+        return Ok(false);
     }
+    fs::remove_file(&record.dest_path)?;
+    Ok(true)
 }
 
 /// Probes whether `source_dir -> output_dir` supports native Reflink (CoW) or Hardlink.
@@ -166,22 +172,7 @@ fn resolve_destination(
         return Ok((initial_dest.to_path_buf(), false));
     }
 
-    let stem = initial_dest
-        .file_stem()
-        .map(|s| s.to_string_lossy().into_owned())
-        .unwrap_or_else(|| "photo".into());
-    let ext = initial_dest
-        .extension()
-        .map(|e| format!(".{}", e.to_string_lossy()))
-        .unwrap_or_default();
-
-    // `photo.jpg`, `photo_2.jpg`, `photo_3.jpg`, ...
-    for idx in 1..100_000u32 {
-        let candidate = if idx == 1 {
-            initial_dest.to_path_buf()
-        } else {
-            initial_dest.with_file_name(format!("{stem}_{idx}{ext}"))
-        };
+    for candidate in numbered_names(initial_dest) {
         if !candidate.exists() {
             return Ok((candidate, false));
         }
@@ -191,28 +182,7 @@ fn resolve_destination(
             return Ok((candidate, true));
         }
     }
-
-    Err(NanopottError::Io(std::io::Error::new(
-        std::io::ErrorKind::AlreadyExists,
-        "No free file name left in the output folder",
-    )))
-}
-
-fn place_file(src: &Path, dst: &Path, strategy: CopyStrategy) -> Result<CopyMethod> {
-    let name = dst
-        .file_name()
-        .map(|s| s.to_string_lossy().into_owned())
-        .unwrap_or_else(|| "copy".into());
-    let tmp = dst.with_file_name(format!(".{name}.nanopott.tmp"));
-    let _ = fs::remove_file(&tmp);
-
-    let placed = prepare_file(src, &tmp, strategy).and_then(|method| {
-        fs::rename(&tmp, dst)?;
-        Ok(method)
-    });
-    // Left over after an error, or when `dst` was already a hardlink to the same file.
-    let _ = fs::remove_file(&tmp);
-    placed
+    Err(no_free_name(initial_dest))
 }
 
 fn prepare_file(src: &Path, tmp: &Path, strategy: CopyStrategy) -> Result<CopyMethod> {

@@ -14,3 +14,7 @@ anyhow = { workspace = true }
 clap = { version = "4.5", features = ["derive"] }
 nanopott-core = { path = "../nanopott-core" }
 serde_json = { workspace = true }
+
+[dev-dependencies]
+image = { workspace = true }
+tempfile = "3.19"

@@ -1,10 +1,7 @@
 //! The `npimg://` protocol: streams thumbnails, previews and archive entries to the UI.
 
 use crate::state::SharedState;
-use nanopott_core::{
-    NanopottError, PhotoFormat, PreviewSize, decode_photo, decode_photo_bytes, encode_proxy_jpeg,
-    read_archive_entry_bytes,
-};
+use nanopott_core::{NanopottError, PhotoFormat, PreviewSize, full_size_jpeg, read_entry_bytes};
 use std::panic::{AssertUnwindSafe, catch_unwind};
 use tauri::http::{Response, StatusCode, header};
 
@@ -59,12 +56,14 @@ fn load(state: &SharedState, uri_path: &str) -> Result<(Vec<u8>, &'static str), 
     if mode == "archive-entry" {
         let archive = state.session().active_archive_path.clone();
         let archive = archive.ok_or_else(|| not_found("Open archive"))?;
-        let (entry, bytes) = read_archive_entry_bytes(&archive, id as usize)?;
+        let manifest = state.archives.manifest(&archive)?;
+        let entry = manifest.entry(id as usize)?;
+        let bytes = read_entry_bytes(&archive, entry)?;
         let is_jpeg = bytes.starts_with(&[0xFF, 0xD8]);
         let jpeg = if is_jpeg {
             bytes
         } else {
-            encode_proxy_jpeg(&decode_photo_bytes(&bytes, entry.format, 1)?, 90)?
+            full_size_jpeg(&bytes, entry.format, 1)?
         };
         return Ok((jpeg, NO_CACHE));
     }
@@ -78,13 +77,14 @@ fn load(state: &SharedState, uri_path: &str) -> Result<(Vec<u8>, &'static str), 
         "preview" => state
             .previews
             .get_or_generate(&photo, PreviewSize::Viewer)?,
-        "full" if photo.format == PhotoFormat::Jpeg && photo.orientation == 1 => {
-            std::fs::read(&photo.path).map_err(NanopottError::from)?
+        "full" => {
+            let bytes = std::fs::read(&photo.path).map_err(NanopottError::from)?;
+            if photo.format == PhotoFormat::Jpeg && photo.orientation == 1 {
+                bytes
+            } else {
+                full_size_jpeg(&bytes, photo.format, photo.orientation)?
+            }
         }
-        "full" => encode_proxy_jpeg(
-            &decode_photo(&photo.path, photo.format, photo.orientation)?,
-            92,
-        )?,
         _ => return Err(bad_request()),
     };
     Ok((bytes, CACHE_FOREVER))

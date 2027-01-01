@@ -9,7 +9,8 @@ import {
 } from "../api";
 import { useText } from "../i18n";
 import type { ProgressUpdate, RestoreReport } from "../types";
-import { baseName, errorText } from "../utils";
+import { baseName, errorText, isCancelled } from "../utils";
+import { Failures } from "./archive/parts";
 import { Button, Notice, ProgressBar } from "./ui";
 
 /** The small window behind "Extract" in the right-click menu of an archive. */
@@ -29,13 +30,14 @@ export function ExtractWindow({ path }: { path: string }) {
       try {
         await subscribeProgress(setProgress);
         const result = await extractLaunchedArchive();
-        await showFolder(result.output_dir);
-        // Small copies need an explanation, otherwise the folder says enough
-        if (result.proxy_restored > 0) setReport(result);
+        // The photos are there, even when the file manager does not open
+        if (result.restored_files > 0) await showFolder(result.output_dir).catch(() => {});
+        // Small copies and damaged photos need an explanation, otherwise the folder says enough
+        if (result.proxy_restored > 0 || result.failures.length > 0) setReport(result);
         else await closeApp();
       } catch (e) {
         const message = errorText(e);
-        if (/cancell?ed/i.test(message)) await closeApp();
+        if (isCancelled(e)) await closeApp();
         else setError(message);
       }
     })();
@@ -58,10 +60,20 @@ export function ExtractWindow({ path }: { path: string }) {
             <p className="text-xs break-words select-text">{error}</p>
           </Notice>
         ) : report ? (
-          <Notice tone="warn">
-            <p>{x.done(report.restored_files)}</p>
-            <p>{x.small(report.proxy_restored)}</p>
-          </Notice>
+          <div className="space-y-2">
+            {report.restored_files > 0 && (
+              <Notice tone="warn">
+                <p>{x.done(report.restored_files)}</p>
+                {report.proxy_restored > 0 && <p>{x.small(report.proxy_restored)}</p>}
+              </Notice>
+            )}
+            {report.failures.length > 0 && (
+              <Failures
+                text={t.archive.open.notRestored(report.failures.length)}
+                failures={report.failures}
+              />
+            )}
+          </div>
         ) : (
           <ProgressBar
             label={x.working}

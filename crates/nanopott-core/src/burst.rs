@@ -1,4 +1,4 @@
-use crate::decoder::{apply_exif_orientation, decode_photo_resized, resize_longest_edge};
+use crate::decoder::{Damage, apply_exif_orientation, decode_photo_resized, resize_longest_edge};
 use crate::error::{NanopottError, Result};
 use crate::model::{BurstGroup, BurstReport, CullingState, PhotoEntry, PhotoFormat};
 use crate::mpf;
@@ -56,6 +56,7 @@ impl FrameScore {
                 photo.format,
                 photo.orientation,
                 SCORING_DIMENSION,
+                Damage::Refuse,
             )
             .ok()?,
         };
@@ -132,10 +133,6 @@ pub fn auto_cull_bursts(photos: &mut [PhotoEntry]) -> Vec<u64> {
 }
 
 /// Computes a 64-bit difference hash (dHash) over a 9x8 luminance grid.
-pub fn compute_dhash(img: &DynamicImage) -> u64 {
-    dhash(&img.to_luma8())
-}
-
 fn dhash(gray: &GrayImage) -> u64 {
     let luma = image::imageops::resize(gray, 9, 8, image::imageops::FilterType::Triangle);
     let mut hash: u64 = 0;
@@ -154,10 +151,6 @@ fn dhash(gray: &GrayImage) -> u64 {
 }
 
 /// Computes a resolution-normalized focus/sharpness score using center-weighted Laplacian variance.
-pub fn compute_sharpness_score(img: &DynamicImage) -> f32 {
-    sharpness(&img.to_luma8())
-}
-
 fn sharpness(gray: &GrayImage) -> f32 {
     let (w, h) = gray.dimensions();
     if w < 4 || h < 4 {
@@ -199,10 +192,6 @@ fn sharpness(gray: &GrayImage) -> f32 {
 }
 
 /// Computes highlight clipping (>= 250) and shadow clipping (<= 5) percentages (0.0..100.0).
-pub fn compute_exposure_clipping(img: &DynamicImage) -> (f32, f32) {
-    exposure_clipping(&img.to_luma8())
-}
-
 fn exposure_clipping(gray: &GrayImage) -> (f32, f32) {
     let total = (gray.width() as u64) * (gray.height() as u64);
     if total == 0 {
@@ -224,8 +213,7 @@ fn exposure_clipping(gray: &GrayImage) -> (f32, f32) {
     )
 }
 
-#[inline]
-pub fn hamming_distance(a: u64, b: u64) -> u32 {
+fn hamming_distance(a: u64, b: u64) -> u32 {
     (a ^ b).count_ones()
 }
 
@@ -296,7 +284,9 @@ pub fn detect_bursts_with_progress(
             found.filter_map(move |(&i, score)| Some((i, source, score?)))
         })
         .collect();
+    let mut comparable = vec![false; photos.len()];
     for (i, source, score) in scored {
+        comparable[i] = true;
         let p = &mut photos[i];
         p.dhash = Some(score.dhash);
         p.sharpness = Some(score.sharpness);
@@ -305,12 +295,13 @@ pub fn detect_bursts_with_progress(
         p.scored_from_preview = source == Source::Preview;
     }
 
-    // Chronological clustering pass
+    // Chronological clustering pass. A photo that cannot be decoded is in no group: nobody can say
+    // what it shows, and "keep only the sharpest" would reject it.
     let mut raw_clusters: Vec<Vec<usize>> = Vec::new();
     let mut current_cluster: Vec<usize> = Vec::new();
 
     for i in 0..photos.len() {
-        if photos[i].is_duplicate_secondary {
+        if !comparable[i] {
             continue;
         }
         if current_cluster.is_empty() {

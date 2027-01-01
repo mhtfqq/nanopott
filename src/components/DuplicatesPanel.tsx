@@ -1,6 +1,7 @@
+import { memo, useMemo } from "react";
 import { CheckCircle, CopySimple, MagnifyingGlass } from "@phosphor-icons/react";
 import { photoImageUrl } from "../api";
-import type { PhotoGroup } from "../groups";
+import { duplicateGroups } from "../photos";
 import { useText } from "../i18n";
 import type { PhotoEntry } from "../types";
 import { formatBytes } from "../utils";
@@ -11,7 +12,7 @@ import { VirtualRows, type VirtualRow } from "./VirtualRows";
 const FILES_BESIDE_PICTURE = 2;
 
 interface DuplicatesPanelProps {
-  groups: PhotoGroup[];
+  photos: PhotoEntry[];
   scanned: boolean;
   isBusy: boolean;
   onFind: () => void;
@@ -19,8 +20,8 @@ interface DuplicatesPanelProps {
   onShowPhoto: (id: number) => void;
 }
 
-export function DuplicatesPanel({
-  groups,
+export const DuplicatesPanel = memo(function DuplicatesPanel({
+  photos,
   scanned,
   isBusy,
   onFind,
@@ -28,6 +29,7 @@ export function DuplicatesPanel({
   onShowPhoto,
 }: DuplicatesPanelProps) {
   const t = useText().duplicates;
+  const groups = useMemo(() => duplicateGroups(photos), [photos]);
 
   if (groups.length === 0) {
     return (
@@ -145,7 +147,7 @@ export function DuplicatesPanel({
       <VirtualRows rows={rows} />
     </div>
   );
-}
+});
 
 function PhotoMark({ culling }: { culling: string }) {
   const t = useText().marks;
