@@ -4,13 +4,13 @@ import {
   cancelActiveOperation,
   closeApp,
   extractLaunchedArchive,
-  showExtractedFolder,
+  showFolder,
   subscribeProgress,
 } from "../api";
-import { locale, useText } from "../i18n";
+import { useText } from "../i18n";
 import type { ProgressUpdate, RestoreReport } from "../types";
 import { baseName, errorText } from "../utils";
-import { Button, Notice } from "./ui";
+import { Button, Notice, ProgressBar } from "./ui";
 
 /** The small window behind "Extract" in the right-click menu of an archive. */
 export function ExtractWindow({ path }: { path: string }) {
@@ -29,7 +29,7 @@ export function ExtractWindow({ path }: { path: string }) {
       try {
         await subscribeProgress(setProgress);
         const result = await extractLaunchedArchive();
-        await showExtractedFolder(result.output_dir);
+        await showFolder(result.output_dir);
         // Small copies need an explanation, otherwise the folder says enough
         if (result.proxy_restored > 0) setReport(result);
         else await closeApp();
@@ -41,9 +41,6 @@ export function ExtractWindow({ path }: { path: string }) {
     })();
   }, []);
 
-  const current = progress?.current ?? 0;
-  const total = progress?.total ?? 0;
-  const pct = total > 0 ? Math.min(100, Math.round((current / total) * 100)) : 0;
   const finished = report !== null || error !== null;
 
   return (
@@ -66,26 +63,11 @@ export function ExtractWindow({ path }: { path: string }) {
             <p>{x.small(report.proxy_restored)}</p>
           </Notice>
         ) : (
-          <div
-            role="progressbar"
-            aria-valuenow={pct}
-            aria-valuemin={0}
-            aria-valuemax={100}
-            aria-label={x.working}
-            className="space-y-2 text-sm"
-          >
-            <div className="flex justify-between gap-3">
-              <span>{x.working}</span>
-              {total > 0 && (
-                <span className="text-zinc-300">
-                  {current.toLocaleString(locale())} / {total.toLocaleString(locale())}
-                </span>
-              )}
-            </div>
-            <div className="h-1.5 rounded-full bg-zinc-800 overflow-hidden">
-              <div style={{ width: `${pct}%` }} className="h-full bg-amber-400 transition-all" />
-            </div>
-          </div>
+          <ProgressBar
+            label={x.working}
+            current={progress?.current ?? 0}
+            total={progress?.total ?? 0}
+          />
         )}
       </div>
       <div className="flex justify-end">

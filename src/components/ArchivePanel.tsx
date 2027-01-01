@@ -16,20 +16,22 @@ import type {
   ArchiveEntry,
   ArchiveManifest,
   ArchiveSavingsEstimate,
-  BatchProxyReport,
   CullingState,
   PackOptions,
   PackReport,
   RestoreReport,
   VerifyReport,
 } from "../types";
-import { baseName, errorText, formatBytes, formatPercent } from "../utils";
+import { baseName, errorText, formatBytes, formatPercent, isInside } from "../utils";
 import { Button, Choice, Dialog, EmptyState, Notice } from "./ui";
 
 export interface OpenArchive {
   path: string;
   manifest: ArchiveManifest;
 }
+
+/** How many small copies each choice makes; extra copies of a photo are not repeated. */
+export type SmallCounts = Record<"all" | "keeper" | "reject", number>;
 
 type Mode = "create" | "open" | "small";
 
@@ -38,14 +40,17 @@ interface ArchivePanelProps {
   estimate: ArchiveSavingsEstimate | null;
   packOptions: PackOptions;
   packReport: PackReport | null;
-  smallCopiesReport: BatchProxyReport | null;
+  smallCounts: SmallCounts;
+  smallDir: string | null;
+  sourceDir: string | null;
   openArchive: OpenArchive | null;
   isBusy: boolean;
   onPickSource: () => void;
   onUpdatePackOptions: (next: PackOptions) => void;
   onPack: () => void;
   onPackAgain: () => void;
-  onExportSmall: (only: CullingState | null) => void;
+  onPickSmallDir: () => void;
+  onExportSmall: (only: CullingState | null, count: number) => void;
   onOpenArchive: () => void;
   onSaveEntry: (entryIndex: number) => void;
   onVerify: (path: string) => Promise<VerifyReport | null>;
@@ -593,13 +598,18 @@ function EntryViewer({
 
 function SmallCopies({
   packOptions,
-  smallCopiesReport: report,
+  smallCounts,
+  smallDir,
+  sourceDir,
   isBusy,
+  onPickSmallDir,
   onExportSmall,
 }: ArchivePanelProps) {
   const t = useText();
   const s = t.archive.small;
-  const [which, setWhich] = useState<"all" | "keeper" | "reject">("all");
+  const [which, setWhich] = useState<keyof SmallCounts>("all");
+  const count = smallCounts[which];
+  const hint = count === 0 ? s.noPhotos : smallDir ? null : s.startHint;
   return (
     <div className="space-y-6">
       <Heading title={s.title} text={s.text(packOptions.proxy_max_dimension)} />
@@ -609,33 +619,42 @@ function SmallCopies({
         value={which}
         onChange={setWhich}
         options={[
-          { value: "all", label: s.all },
-          { value: "keeper", label: s.kept },
-          { value: "reject", label: s.rejected },
+          { value: "all", label: s.all, text: t.common.photos(smallCounts.all) },
+          { value: "keeper", label: s.kept, text: t.common.photos(smallCounts.keeper) },
+          { value: "reject", label: s.rejected, text: t.common.photos(smallCounts.reject) },
         ]}
       />
-      <Button
-        tone="primary"
-        size="lg"
-        icon={FolderOpen}
-        disabled={isBusy}
-        onClick={() => onExportSmall(which === "all" ? null : which)}
-      >
-        {isBusy ? t.common.working : s.button}
-      </Button>
-      {report && (
-        <Notice tone={report.failed_count > 0 ? "bad" : "good"}>
-          <p>
-            {s.done(
-              report.exported_count,
-              formatBytes(report.total_original_bytes),
-              formatBytes(report.total_proxy_bytes),
-            )}
-          </p>
-          {report.failed_count > 0 && <p>{s.failed(report.failed_count)}</p>}
-          <p className="break-all select-text">{report.output_dir}</p>
-        </Notice>
-      )}
+      <div className="space-y-2">
+        <h2 className="text-sm font-medium text-zinc-100">{s.folder}</h2>
+        <div className="rounded-lg border border-[#2B2B32] bg-[#0E0E11] p-3 flex items-center gap-3">
+          <FolderOpen size={18} className="shrink-0 text-zinc-400" aria-hidden="true" />
+          <span
+            className={`flex-1 min-w-0 text-sm break-all ${
+              smallDir ? "text-zinc-100 select-text" : "text-zinc-400"
+            }`}
+          >
+            {smallDir ?? s.noFolder}
+          </span>
+          <Button disabled={isBusy} onClick={onPickSmallDir}>
+            {smallDir ? s.change : s.pick}
+          </Button>
+        </div>
+        {smallDir && sourceDir && isInside(smallDir, sourceDir) && (
+          <Notice tone="warn">{s.sameFolder}</Notice>
+        )}
+      </div>
+      <div className="flex items-center gap-4 border-t border-[#27272A] pt-5">
+        <Button
+          tone="primary"
+          size="lg"
+          icon={ArrowsInSimple}
+          disabled={isBusy || hint !== null}
+          onClick={() => onExportSmall(which === "all" ? null : which, count)}
+        >
+          {s.start}
+        </Button>
+        {hint && <p className="text-sm text-zinc-400">{hint}</p>}
+      </div>
     </div>
   );
 }

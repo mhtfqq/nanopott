@@ -89,7 +89,7 @@ pub fn run() {
             commands::restore_npot_archive,
             commands::launch_request,
             commands::extract_launched_archive,
-            commands::show_extracted_folder,
+            commands::show_folder,
             commands::close_app,
             commands::file_menu_status,
             commands::set_file_menu,

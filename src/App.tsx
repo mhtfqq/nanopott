@@ -24,6 +24,7 @@ import {
   scanSourceFolder,
   setOutputDir,
   setPhotoCulling,
+  showFolder,
   subscribeProgress,
   undoLastCopy,
   verifyNpotArchive,
@@ -37,6 +38,7 @@ import { HelpDialog } from "./components/HelpDialog";
 import { LoupeViewer } from "./components/LoupeViewer";
 import { ProgressBanner } from "./components/ProgressBanner";
 import { SettingsModal } from "./components/SettingsModal";
+import { SmallCopiesDialog, type SmallCopiesRun } from "./components/SmallCopiesDialog";
 import { StatusFooter } from "./components/StatusFooter";
 import { TopBar } from "./components/TopBar";
 import { Welcome } from "./components/Welcome";
@@ -45,7 +47,6 @@ import { text } from "./i18n";
 import type {
   AppConfig,
   ArchiveSavingsEstimate,
-  BatchProxyReport,
   CullingState,
   FsCapabilityProbe,
   PackOptions,
@@ -116,7 +117,8 @@ export default function App({ archiveToOpen }: { archiveToOpen: string | null })
   });
   const [estimate, setEstimate] = useState<ArchiveSavingsEstimate | null>(null);
   const [lastPackReport, setLastPackReport] = useState<PackReport | null>(null);
-  const [lastProxyReport, setLastProxyReport] = useState<BatchProxyReport | null>(null);
+  const [smallDir, setSmallDir] = useState<string | null>(null);
+  const [smallRun, setSmallRun] = useState<SmallCopiesRun | null>(null);
 
   const [openArchive, setOpenArchive] = useState<OpenArchive | null>(null);
 
@@ -200,6 +202,16 @@ export default function App({ archiveToOpen }: { archiveToOpen: string | null })
       outdated = true;
     };
   }, [photos, packOptions]);
+
+  const closeSmallRun = useCallback(() => setSmallRun(null), []);
+  const smallCounts = useMemo(() => {
+    const unique = photos.filter((p) => !p.is_duplicate_secondary);
+    return {
+      all: unique.length,
+      keeper: unique.filter((p) => p.culling === "keeper").length,
+      reject: unique.filter((p) => p.culling === "reject").length,
+    };
+  }, [photos]);
 
   const photosById = useMemo(() => {
     const m = new Map<number, PhotoEntry>();
@@ -290,7 +302,6 @@ export default function App({ archiveToOpen }: { archiveToOpen: string | null })
       setBurstsScanned(false);
       setDuplicatesScanned(false);
       setLastPackReport(null);
-      setLastProxyReport(null);
       setUndoCount(0);
       setFilter("all");
       setZoomed(false);
@@ -563,15 +574,34 @@ export default function App({ archiveToOpen }: { archiveToOpen: string | null })
       pushToast("success", text().toast.marked(updates.length));
     });
 
-  const handleExportSmall = async (only: CullingState | null) => {
-    const outDir = await chooseFolder(text().dialogs.small);
-    if (!outDir) return;
-    setLastProxyReport(null);
-    await runTask(text().tasks.small, async () => {
-      const report = await exportProxiesBatch(outDir, only);
-      setLastProxyReport(report);
-      pushToast("success", text().toast.smallDone(report.exported_count));
-    });
+  const handlePickSmallDir = async () => {
+    const dir = await chooseFolder(text().dialogs.small);
+    if (dir) setSmallDir(dir);
+  };
+
+  /** Runs in its own dialog, which also shows how it ended. */
+  const handleExportSmall = async (only: CullingState | null, count: number) => {
+    if (!smallDir) return;
+    const run = {
+      only,
+      count,
+      outputDir: smallDir,
+      maxDimension: packOptions.proxy_max_dimension,
+    };
+    setIsBusy(true);
+    setProgress(null);
+    setSmallRun({ ...run, result: { kind: "running" } });
+    try {
+      const report = await exportProxiesBatch(smallDir, only);
+      setSmallRun({ ...run, result: { kind: "done", report } });
+    } catch (e) {
+      const message = errorText(e);
+      const stopped = /cancell?ed/i.test(message);
+      setSmallRun({ ...run, result: stopped ? { kind: "stopped" } : { kind: "failed", message } });
+    } finally {
+      setIsBusy(false);
+      setProgress(null);
+    }
   };
 
   const handlePackArchive = () =>
@@ -666,7 +696,7 @@ export default function App({ archiveToOpen }: { archiveToOpen: string | null })
       />
 
       <ProgressBanner
-        progress={progress}
+        progress={smallRun ? null : progress}
         onCancel={() => {
           void cancelActiveOperation();
           pushToast("info", text().toast.stopping);
@@ -767,14 +797,17 @@ export default function App({ archiveToOpen }: { archiveToOpen: string | null })
               estimate={estimate}
               packOptions={packOptions}
               packReport={lastPackReport}
-              smallCopiesReport={lastProxyReport}
+              smallCounts={smallCounts}
+              smallDir={smallDir}
+              sourceDir={sourceDir}
               openArchive={openArchive}
               isBusy={isBusy}
               onPickSource={() => void handlePickSource()}
               onUpdatePackOptions={setPackOptions}
               onPack={() => void handlePackArchive()}
               onPackAgain={() => setLastPackReport(null)}
-              onExportSmall={(only) => void handleExportSmall(only)}
+              onPickSmallDir={() => void handlePickSmallDir()}
+              onExportSmall={(only, count) => void handleExportSmall(only, count)}
               onOpenArchive={() => void handleOpenArchive()}
               onSaveEntry={(index) => void handleSaveEntry(index)}
               onVerify={handleVerifyArchive}
@@ -782,6 +815,18 @@ export default function App({ archiveToOpen }: { archiveToOpen: string | null })
             />
           )}
         </main>
+      )}
+
+      {smallRun && (
+        <SmallCopiesDialog
+          run={smallRun}
+          progress={progress}
+          onStop={() => void cancelActiveOperation()}
+          onShowFolder={() =>
+            void showFolder(smallRun.outputDir).catch((e) => pushToast("error", errorText(e)))
+          }
+          onClose={closeSmallRun}
+        />
       )}
 
       {toast && (

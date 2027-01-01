@@ -46,3 +46,9 @@ export function shortPath(path: string, maxLen = 36): string {
 export function errorText(error: unknown): string {
   return error instanceof Error ? error.message : String(error);
 }
+
+/** True when `dir` is `parent` itself or a folder in it. */
+export function isInside(dir: string, parent: string): boolean {
+  const plain = (path: string) => path.replace(/[\\/]+/g, "/").replace(/\/$/, "").toLowerCase();
+  return `${plain(dir)}/`.startsWith(`${plain(parent)}/`);
+}

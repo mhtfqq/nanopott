@@ -1,7 +1,7 @@
 import type { ReactNode } from "react";
 import { CheckCircle, WarningCircle, X, type Icon } from "@phosphor-icons/react";
 import { useEffect, useState } from "react";
-import { useText } from "../i18n";
+import { locale, useText } from "../i18n";
 
 type Tone = "primary" | "secondary" | "copy" | "quiet";
 
@@ -164,6 +164,40 @@ export function Notice({
   );
 }
 
+export function ProgressBar({
+  label,
+  current,
+  total,
+}: {
+  label: string;
+  current: number;
+  total: number;
+}) {
+  const pct = total > 0 ? Math.min(100, Math.round((current / total) * 100)) : 0;
+  return (
+    <div
+      role="progressbar"
+      aria-valuenow={pct}
+      aria-valuemin={0}
+      aria-valuemax={100}
+      aria-label={label}
+      className="flex-1 space-y-1.5 text-sm"
+    >
+      <div className="flex justify-between gap-3">
+        <span className="text-zinc-100">{label}</span>
+        {total > 0 && (
+          <span className="text-zinc-300">
+            {current.toLocaleString(locale())} / {total.toLocaleString(locale())}
+          </span>
+        )}
+      </div>
+      <div className="h-1.5 rounded-full bg-zinc-800 overflow-hidden">
+        <div style={{ width: `${pct}%` }} className="h-full bg-amber-400 transition-all" />
+      </div>
+    </div>
+  );
+}
+
 export function EmptyState({
   icon: IconShape,
   title,
@@ -216,7 +250,8 @@ export function Dialog({
   wide = false,
 }: {
   title: string;
-  onClose: () => void;
+  /** Left out while the dialog must stay open. */
+  onClose?: () => void;
   children: ReactNode;
   footer?: ReactNode;
   actions?: ReactNode;
@@ -227,7 +262,7 @@ export function Dialog({
     const onKeyDown = (e: KeyboardEvent) => {
       // Keys pressed in a dialog must not mark or copy photos behind it
       e.stopImmediatePropagation();
-      if (e.key === "Escape") onClose();
+      if (e.key === "Escape") onClose?.();
     };
     window.addEventListener("keydown", onKeyDown, true);
     return () => window.removeEventListener("keydown", onKeyDown, true);
@@ -239,7 +274,7 @@ export function Dialog({
       aria-modal="true"
       aria-label={title}
       onMouseDown={(e) => {
-        if (e.target === e.currentTarget) onClose();
+        if (e.target === e.currentTarget) onClose?.();
       }}
       className="fixed inset-0 z-50 bg-black/75 flex items-center justify-center p-4"
     >
@@ -252,15 +287,17 @@ export function Dialog({
           <h2 className="font-display text-base font-semibold text-zinc-50 truncate">{title}</h2>
           <div className="flex items-center gap-2 shrink-0">
             {actions}
-            <button
-              type="button"
-              onClick={onClose}
-              aria-label={t.common.close}
-              title={t.common.close}
-              className="cursor-pointer w-8 h-8 rounded-lg hover:bg-[#27272A] text-zinc-400 hover:text-white flex items-center justify-center"
-            >
-              <X size={17} aria-hidden="true" />
-            </button>
+            {onClose && (
+              <button
+                type="button"
+                onClick={onClose}
+                aria-label={t.common.close}
+                title={t.common.close}
+                className="cursor-pointer w-8 h-8 rounded-lg hover:bg-[#27272A] text-zinc-400 hover:text-white flex items-center justify-center"
+              >
+                <X size={17} aria-hidden="true" />
+              </button>
+            )}
           </div>
         </div>
         <div className={`flex-1 min-h-0 ${wide ? "flex" : "overflow-y-auto p-5"}`}>{children}</div>

@@ -585,7 +585,7 @@ pub async fn extract_launched_archive(
 
 /// Opens a folder in the file manager.
 #[tauri::command]
-pub fn show_extracted_folder(path: PathBuf) -> CommandResult<()> {
+pub fn show_folder(path: PathBuf) -> CommandResult<()> {
     if !path.is_dir() {
         return Err(format!("Folder not found: {}", path.display()));
     }
