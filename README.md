@@ -76,11 +76,14 @@ The [user guide](docs/user-guide.md) shows every page of the app.
 
 ## Get started
 
-There is no ready-made download yet, so you build NanoPott from source. You need:
+1. Download `NanoPott-…-windows-x64.zip` from the [latest release](https://github.com/mhtfqq/nanopott/releases/latest).
+2. Unpack it and start `NanoPott.exe`. There is nothing to install.
 
-- [Rust](https://rustup.rs) (stable)
-- [Node.js](https://nodejs.org) 22 or newer and [pnpm](https://pnpm.io)
-- Windows 10 or newer. For HEIC photos, also *HEIF Image Extensions* and *HEVC Video Extensions* from the Microsoft Store
+You need 64-bit Windows 10 or newer. HEIC photos also need *HEIF Image Extensions* and *HEVC Video Extensions* from the Microsoft Store. The program is not signed, so Windows may show a SmartScreen warning the first time.
+
+### Build from source
+
+You need [Rust](https://rustup.rs) (stable), [Node.js](https://nodejs.org) 22 or newer, and [pnpm](https://pnpm.io).
 
 In the folder of this repository:
 
@@ -92,7 +95,7 @@ pnpm tauri build --no-bundle
 The app is then at `target/release/nanopott-app.exe`. Use `pnpm tauri build` to make an installer as well.
 
 > [!NOTE]
-> The code also supports macOS 11 and newer, but it has not been tested on a Mac yet.
+> The code also builds and passes its tests on macOS, but the app has not been tried on a Mac yet, so there is no download for it.
 
 ## Keyboard shortcuts
 
@@ -124,11 +127,9 @@ That archive kept the sharpest photo of each series in full quality and the othe
 
 ## Command line
 
-The same engine is available as a command-line tool for scripts:
+The same engine is available as a command-line tool for scripts. Download `nanopott-cli-…-windows-x64.zip` from the [latest release](https://github.com/mhtfqq/nanopott/releases/latest), or build it with `cargo build --release -p nanopott-cli`.
 
 ```bash
-cargo build --release -p nanopott-cli
-
 nanopott analyze "D:/Photos/Trip"
 nanopott pack "D:/Photos/Trip" "D:/Archives/trip.npot" --keep-bursts
 nanopott verify "D:/Archives/trip.npot"
