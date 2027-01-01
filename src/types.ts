@@ -175,6 +175,7 @@ export interface BatchProxyReport {
 export interface PackOptions {
   archive_rejects_as_proxy: boolean;
   include_unreviewed_as_keeper: boolean;
+  include_rejects_as_keeper: boolean;
   proxy_max_dimension: number;
   proxy_quality: number;
   verify_lossless_roundtrip: boolean;
@@ -184,11 +185,13 @@ export interface ArchiveSavingsEstimate {
   total_photos: number;
   total_input_bytes: number;
   keeper_count: number;
-  keeper_jpeg_count: number;
-  keeper_heif_count: number;
   reject_count: number;
-  duplicate_secondary_count: number;
   unreviewed_count: number;
+  /** How the photos end up in the archive; these four add up to total_photos. */
+  full_count: number;
+  small_count: number;
+  left_out_count: number;
+  duplicate_count: number;
   estimated_output_bytes: number;
   estimated_savings_bytes: number;
   estimated_savings_pct: number;
@@ -274,3 +277,9 @@ export type PhotoFilter =
   | "copied"
   | "bursts"
   | "duplicates";
+
+/** What the app was started for: normally, or by Explorer with an archive. */
+export type LaunchRequest =
+  | { kind: "normal" }
+  | { kind: "open_archive"; path: string }
+  | { kind: "extract_archive"; path: string };

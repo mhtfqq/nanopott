@@ -13,6 +13,7 @@ High-speed Rust photo culler, zero-byte Reflink/Hardlink copier, and bit-exact l
   - 3-tier copy engine for **`M` shortcut**: **Reflink (CoW)** on macOS APFS / Windows ReFS → **Hardlink (0-byte)** on Windows NTFS same volume → **Atomic Full Copy** cross-volume, with BLAKE3 collision handling and **Undo**
   - Modular lossless JPEG recompression (`LosslessCodec` trait) starting with **Microsoft `lepton_jpeg`** (~20–23% lossless savings, 100% bit-exact restore, ready for future JPEG XL plugin)
   - **`.npot`** content-addressed, Zstd-indexed archive format (lossless keepers + compact ~95% smaller proxies for rejected burst frames + 0-byte deduplicated refs + full BLAKE3 verify & restore)
+  - Double-click a `.npot` file to open it, or right-click and choose **Extract to a folder** (Windows; turn it on in the app under Archive > Open an archive)
 - **`crates/nanopott-cli`** — Command-line tool (`analyze`, `copy`, `probe`, `pack`, `inspect`, `verify`, `restore`)
 - **`src-tauri`** — Tauri v2 desktop shell: `commands.rs` (what the UI can ask for), `state.rs` (session and background saving), `images.rs` (the `npimg://` image protocol)
 - **`src/`** — React UI in Indonesian and English (`i18n.ts` holds every text); `demo.ts` holds sample data for `pnpm dev` in a browser and is never part of a build

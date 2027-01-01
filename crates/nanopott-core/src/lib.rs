@@ -16,9 +16,10 @@ pub mod scanner;
 
 pub use archive::{
     ArchiveEntry, ArchiveEntryRole, ArchiveManifest, PackOptions, PackReport, RestoreReport,
-    SingleExtractReport, VerifyReport, estimate_archive_savings, extract_single_entry,
-    pack_archive, pack_archive_with_progress, read_archive_entry_bytes, read_archive_manifest,
-    restore_archive, restore_archive_with_progress, verify_archive, verify_archive_with_progress,
+    SingleExtractReport, VerifyReport, estimate_archive_savings, extract_next_to_archive,
+    extract_single_entry, pack_archive, pack_archive_with_progress, read_archive_entry_bytes,
+    read_archive_manifest, restore_archive, restore_archive_with_progress, verify_archive,
+    verify_archive_with_progress,
 };
 pub use burst::{
     auto_cull_bursts, compute_dhash, compute_exposure_clipping, compute_sharpness_score,
@@ -161,6 +162,7 @@ mod tests {
         let opts = PackOptions {
             archive_rejects_as_proxy: true,
             include_unreviewed_as_keeper: true,
+            include_rejects_as_keeper: false,
             proxy_max_dimension: 320,
             proxy_quality: 65,
             verify_lossless_roundtrip: true,
@@ -260,6 +262,7 @@ mod tests {
         let opts = PackOptions {
             archive_rejects_as_proxy: true,
             include_unreviewed_as_keeper: true,
+            include_rejects_as_keeper: false,
             proxy_max_dimension: 320,
             proxy_quality: 65,
             verify_lossless_roundtrip: true,
@@ -320,6 +323,7 @@ mod tests {
         PackOptions {
             archive_rejects_as_proxy: true,
             include_unreviewed_as_keeper: true,
+            include_rejects_as_keeper: false,
             proxy_max_dimension: 320,
             proxy_quality: 65,
             verify_lossless_roundtrip: true,
@@ -450,6 +454,97 @@ mod tests {
         assert_eq!(report.reject_proxy_count, 0);
         for idx in 0..2 {
             assert_eq!(read_archive_entry_bytes(&archive, idx).unwrap().1, jpg);
+        }
+    }
+
+    #[test]
+    fn extracting_makes_a_new_folder_and_cleans_up_after_a_failure() {
+        let dir = tempdir().unwrap();
+        let src = dir.path().join("src");
+        fs::create_dir_all(src.join("day 1")).unwrap();
+        let jpg = make_synthetic_jpeg(640, 480, 3, true);
+        fs::write(src.join("day 1").join("A.jpg"), &jpg).unwrap();
+        let photos = scan_folder(&src, true).unwrap().photos;
+        let archive = dir.path().join("My trip.npot");
+        pack_archive(&src, &photos, &archive, &pack_all_keepers()).unwrap();
+
+        // A folder with that name may hold anything, so it stays as it is
+        let taken = dir.path().join("My trip");
+        fs::create_dir(&taken).unwrap();
+        let cancel = CancelToken::new();
+        let report = extract_next_to_archive(&archive, &cancel, &noop_progress).unwrap();
+        assert_eq!(report.output_dir, dir.path().join("My trip (2)"));
+        let restored = report.output_dir.join("day 1").join("A.jpg");
+        assert_eq!(fs::read(restored).unwrap(), jpg);
+        assert_eq!(fs::read_dir(&taken).unwrap().count(), 0);
+
+        cancel.cancel();
+        assert!(extract_next_to_archive(&archive, &cancel, &noop_progress).is_err());
+        let broken = dir.path().join("broken.npot");
+        fs::write(&broken, b"not an archive").unwrap();
+        assert!(extract_next_to_archive(&broken, &CancelToken::new(), &noop_progress).is_err());
+        assert!(!dir.path().join("My trip (3)").exists());
+        assert!(!dir.path().join("broken").exists());
+    }
+
+    #[test]
+    fn archive_estimate_matches_what_is_really_stored() {
+        let dir = tempdir().unwrap();
+        let src = dir.path().join("src");
+        fs::create_dir_all(&src).unwrap();
+        // Rejected with a kept duplicate, kept, rejected with its duplicate, not marked
+        for (name, seed) in [
+            ("A.jpg", 3),
+            ("A_copy.jpg", 3),
+            ("B.jpg", 4),
+            ("C.jpg", 5),
+            ("C_copy.jpg", 5),
+            ("D.jpg", 6),
+        ] {
+            fs::write(src.join(name), make_synthetic_jpeg(640, 480, seed, true)).unwrap();
+        }
+        let mut photos = scan_folder(&src, true).unwrap().photos;
+        detect_exact_duplicates(&mut photos);
+        for p in &mut photos {
+            p.culling = match p.file_name.as_str() {
+                "A_copy.jpg" | "B.jpg" => CullingState::Keeper,
+                "D.jpg" => CullingState::Unreviewed,
+                _ => CullingState::Reject,
+            };
+        }
+
+        // (everything full, small copies) -> full, small, left out, duplicates
+        for (all, small, expected) in [
+            (true, true, [4, 0, 0, 2]),
+            (false, true, [2, 2, 0, 2]),
+            (false, false, [2, 0, 3, 1]),
+        ] {
+            let opts = PackOptions {
+                archive_rejects_as_proxy: small,
+                include_unreviewed_as_keeper: all,
+                include_rejects_as_keeper: all,
+                ..pack_all_keepers()
+            };
+            let e = estimate_archive_savings(&photos, &opts);
+            let counts = [
+                e.full_count,
+                e.small_count,
+                e.left_out_count,
+                e.duplicate_count,
+            ];
+            assert_eq!(counts, expected);
+
+            let archive = dir.path().join(format!("{all}-{small}.npot"));
+            let report = pack_archive(&src, &photos, &archive, &opts).unwrap();
+            assert_eq!(report.skipped_rejects, e.left_out_count);
+            assert_eq!(report.archived_entries, photos.len() - e.left_out_count);
+            if all {
+                let entries = read_archive_manifest(&archive).unwrap().entries;
+                for (idx, entry) in entries.iter().enumerate() {
+                    let original = fs::read(src.join(&entry.rel_path)).unwrap();
+                    assert_eq!(read_archive_entry_bytes(&archive, idx).unwrap().1, original);
+                }
+            }
         }
     }
 

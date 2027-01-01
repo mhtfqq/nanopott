@@ -1,18 +1,22 @@
 //! Commands called by the UI. All of them are `async`, which keeps file and image work off the
 //! window thread.
 
+use crate::file_menu;
+use crate::launch::{Launch, LaunchRequest};
 use crate::state::SharedState;
 use nanopott_core::{
     AppConfig, ArchiveManifest, ArchiveSavingsEstimate, BatchProxyReport, BurstReport,
     CopyActionRecord, CopyMethod, CullingState, DedupReport, FsCapabilityProbe, NanopottError,
     PackOptions, PackReport, PhotoEntry, ProgressUpdate, RestoreReport, ScanResult, SessionCatalog,
     SingleExtractReport, VerifyReport, copy_photo_to_output, detect_bursts_with_progress,
-    detect_exact_duplicates, estimate_archive_savings, export_batch_proxies, extract_single_entry,
-    pack_archive_with_progress, probe_filesystem_capability, read_archive_manifest,
-    restore_archive_with_progress, scan_folder, undo_copy_action, verify_archive_with_progress,
+    detect_exact_duplicates, estimate_archive_savings, export_batch_proxies,
+    extract_next_to_archive, extract_single_entry, pack_archive_with_progress,
+    probe_filesystem_capability, read_archive_manifest, restore_archive_with_progress, scan_folder,
+    undo_copy_action, verify_archive_with_progress,
 };
 use serde::Serialize;
 use std::path::PathBuf;
+use std::sync::atomic::Ordering;
 use tauri::{AppHandle, Emitter, State};
 
 type CommandResult<T> = Result<T, String>;
@@ -555,4 +559,57 @@ pub async fn restore_npot_archive(
         )
     })
     .await
+}
+
+#[tauri::command]
+pub fn launch_request(launch: State<'_, Launch>) -> LaunchRequest {
+    launch.request.clone()
+}
+
+/// Extracts the archive that Explorer asked for into a new folder next to it.
+#[tauri::command]
+pub async fn extract_launched_archive(
+    app: AppHandle,
+    state: State<'_, SharedState>,
+    launch: State<'_, Launch>,
+) -> CommandResult<RestoreReport> {
+    let LaunchRequest::ExtractArchive(path) = launch.request.clone() else {
+        return Err("No archive to extract".into());
+    };
+    let cancel = state.begin_operation();
+    launch.extracting.store(true, Ordering::SeqCst);
+    let result = blocking(move || extract_next_to_archive(&path, &cancel, &progress_to(app))).await;
+    launch.extracting.store(false, Ordering::SeqCst);
+    result
+}
+
+/// Opens a folder in the file manager.
+#[tauri::command]
+pub fn show_extracted_folder(path: PathBuf) -> CommandResult<()> {
+    if !path.is_dir() {
+        return Err(format!("Folder not found: {}", path.display()));
+    }
+    let program = if cfg!(windows) { "explorer" } else { "open" };
+    std::process::Command::new(program)
+        .arg(&path)
+        .spawn()
+        .map(drop)
+        .map_err(|e| e.to_string())
+}
+
+#[tauri::command]
+pub fn close_app(app: AppHandle) {
+    app.exit(0);
+}
+
+/// Whether `.npot` files have the right-click menu; `None` where there is no such menu.
+#[tauri::command]
+pub fn file_menu_status() -> Option<bool> {
+    file_menu::status()
+}
+
+#[tauri::command]
+pub fn set_file_menu(enabled: bool, label: String) -> CommandResult<Option<bool>> {
+    file_menu::set(enabled, &label).map_err(|e| e.to_string())?;
+    Ok(file_menu::status())
 }

@@ -4,13 +4,19 @@ import "@fontsource-variable/archivo";
 import "@fontsource-variable/jetbrains-mono";
 import "@fontsource-variable/space-grotesk";
 import App from "./App";
-import { prepareRuntime } from "./api";
+import { launchRequest, prepareRuntime } from "./api";
+import { ExtractWindow } from "./components/ExtractWindow";
 import "./index.css";
 
-void prepareRuntime().then(() => {
+void prepareRuntime().then(async () => {
+  const launch = await launchRequest();
   ReactDOM.createRoot(document.getElementById("root") as HTMLElement).render(
     <React.StrictMode>
-      <App />
+      {launch.kind === "extract_archive" ? (
+        <ExtractWindow path={launch.path} />
+      ) : (
+        <App archiveToOpen={launch.kind === "open_archive" ? launch.path : null} />
+      )}
     </React.StrictMode>,
   );
 });

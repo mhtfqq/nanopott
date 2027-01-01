@@ -6,6 +6,7 @@ import type {
   ArchiveSavingsEstimate,
   CopyActionRecord,
   CullingState,
+  LaunchRequest,
   PackOptions,
   PhotoEntry,
   PhotoUpdateDelta,
@@ -26,6 +27,7 @@ let demoConfig: AppConfig = {
   recursive_scan: true,
 };
 let demoPhotos: PhotoEntry[] = [];
+let demoFileMenu = false;
 let demoUndoStack: CopyActionRecord[] = [];
 let demoManifest: ArchiveManifest | null = null;
 
@@ -135,7 +137,25 @@ function toDemoDelta(p: PhotoEntry): PhotoUpdateDelta {
   };
 }
 
+function demoStoredFull(photo: PhotoEntry, opts: PackOptions): boolean {
+  if (photo.culling === "reject") return opts.include_rejects_as_keeper;
+  return photo.culling === "keeper" || opts.include_unreviewed_as_keeper;
+}
+
 const commands = {
+  launch_request(): LaunchRequest {
+    return { kind: "normal" };
+  },
+
+  file_menu_status(): boolean {
+    return demoFileMenu;
+  },
+
+  set_file_menu({ enabled }: { enabled: boolean }): boolean {
+    demoFileMenu = enabled;
+    return demoFileMenu;
+  },
+
   get_config() {
     return { ...demoConfig };
   },
@@ -345,40 +365,24 @@ const commands = {
 
   estimate_savings({ opts }: { opts: PackOptions }): ArchiveSavingsEstimate {
     let total_input_bytes = 0;
-    let keeper_count = 0;
-    let keeper_jpeg_count = 0;
-    let keeper_heif_count = 0;
-    let reject_count = 0;
-    let duplicate_secondary_count = 0;
-    let unreviewed_count = 0;
     let estimated_output_bytes = 0;
+    const marks = { keeper: 0, reject: 0, unreviewed: 0 };
+    const stored = { full: 0, small: 0, leftOut: 0, duplicate: 0 };
 
     for (const p of demoPhotos) {
       total_input_bytes += p.size_bytes;
-      if (p.is_duplicate_secondary) {
-        duplicate_secondary_count++;
+      marks[p.culling]++;
+      if (!demoStoredFull(p, opts) && !opts.archive_rejects_as_proxy) {
+        stored.leftOut++;
+      } else if (p.is_duplicate_secondary) {
+        stored.duplicate++;
         estimated_output_bytes += 256;
-        continue;
-      }
-      const eff =
-        p.culling === "unreviewed"
-          ? opts.include_unreviewed_as_keeper
-            ? "keeper"
-            : "reject"
-          : p.culling;
-      if (p.culling === "keeper") keeper_count++;
-      else if (p.culling === "reject") reject_count++;
-      else unreviewed_count++;
-
-      if (eff === "keeper") {
-        if (p.format === "jpeg") {
-          keeper_jpeg_count++;
-          estimated_output_bytes += Math.round(p.size_bytes * 0.78);
-        } else {
-          keeper_heif_count++;
-          estimated_output_bytes += p.size_bytes;
-        }
-      } else if (opts.archive_rejects_as_proxy) {
+      } else if (demoStoredFull(p, opts)) {
+        stored.full++;
+        estimated_output_bytes +=
+          p.format === "jpeg" ? Math.round(p.size_bytes * 0.78) : p.size_bytes;
+      } else {
+        stored.small++;
         estimated_output_bytes += 92_000;
       }
     }
@@ -386,12 +390,13 @@ const commands = {
     return {
       total_photos: demoPhotos.length,
       total_input_bytes,
-      keeper_count,
-      keeper_jpeg_count,
-      keeper_heif_count,
-      reject_count,
-      duplicate_secondary_count,
-      unreviewed_count,
+      keeper_count: marks.keeper,
+      reject_count: marks.reject,
+      unreviewed_count: marks.unreviewed,
+      full_count: stored.full,
+      small_count: stored.small,
+      left_out_count: stored.leftOut,
+      duplicate_count: stored.duplicate,
       estimated_output_bytes,
       estimated_savings_bytes,
       estimated_savings_pct: total_input_bytes
@@ -403,30 +408,33 @@ const commands = {
 
   pack_npot_archive({ archivePath, opts }: { archivePath: string; opts: PackOptions }) {
     const est = commands.estimate_savings({ opts });
+    const stored = demoPhotos.filter(
+      (p) => demoStoredFull(p, opts) || opts.archive_rejects_as_proxy,
+    );
     demoManifest = {
       format_version: 1,
       created_utc: new Date().toISOString(),
       source_root: demoConfig.last_source_dir ?? "",
-      total_entries: demoPhotos.length,
-      unique_blobs: demoPhotos.length - est.duplicate_secondary_count,
+      total_entries: stored.length,
+      unique_blobs: est.full_count + est.small_count,
       total_original_bytes: est.total_input_bytes,
       total_stored_blob_bytes: est.estimated_output_bytes,
-      keeper_count: est.keeper_jpeg_count + est.keeper_heif_count,
-      reject_proxy_count: opts.archive_rejects_as_proxy ? est.reject_count : 0,
-      duplicate_ref_count: est.duplicate_secondary_count,
-      entries: demoPhotos.map((p, i) => ({
+      keeper_count: est.full_count,
+      reject_proxy_count: est.small_count,
+      duplicate_ref_count: est.duplicate_count,
+      entries: stored.map((p, i) => ({
         rel_path: p.rel_path,
         file_name: p.file_name,
         format: p.format,
         role: p.is_duplicate_secondary
           ? "duplicate_ref"
-          : p.culling === "reject"
+          : !demoStoredFull(p, opts)
             ? "reject_proxy"
             : p.format === "jpeg"
               ? "keeper_lossless"
               : "keeper_raw",
         codec:
-          p.culling === "reject"
+          !demoStoredFull(p, opts)
             ? "proxy_jpeg_v1"
             : p.format === "jpeg"
               ? "lepton_v1"
@@ -436,7 +444,7 @@ const commands = {
         captured_ms: p.captured_ms,
         blob_offset: i * 100_000,
         blob_size:
-          p.culling === "reject"
+          !demoStoredFull(p, opts)
             ? 92_000
             : p.format === "jpeg"
               ? Math.round(p.size_bytes * 0.78)
@@ -448,12 +456,12 @@ const commands = {
     return {
       archive_path: archivePath,
       total_input_files: est.total_photos,
-      archived_entries: est.total_photos,
-      skipped_rejects: opts.archive_rejects_as_proxy ? 0 : est.reject_count,
-      keeper_lossless_count: est.keeper_jpeg_count,
-      keeper_raw_count: est.keeper_heif_count,
-      reject_proxy_count: opts.archive_rejects_as_proxy ? est.reject_count : 0,
-      deduplicated_count: est.duplicate_secondary_count,
+      archived_entries: est.total_photos - est.left_out_count,
+      skipped_rejects: est.left_out_count,
+      keeper_lossless_count: est.full_count,
+      keeper_raw_count: 0,
+      reject_proxy_count: est.small_count,
+      deduplicated_count: est.duplicate_count,
       total_original_bytes: est.total_input_bytes,
       final_archive_bytes: est.estimated_output_bytes,
       saved_bytes: est.estimated_savings_bytes,

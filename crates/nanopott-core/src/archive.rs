@@ -67,6 +67,9 @@ pub struct ArchiveManifest {
 pub struct PackOptions {
     pub archive_rejects_as_proxy: bool,
     pub include_unreviewed_as_keeper: bool,
+    /// Stores rejected photos in full quality too, for a complete backup.
+    #[serde(default)]
+    pub include_rejects_as_keeper: bool,
     pub proxy_max_dimension: u32,
     pub proxy_quality: u8,
     pub verify_lossless_roundtrip: bool,
@@ -77,6 +80,7 @@ impl From<&AppConfig> for PackOptions {
         Self {
             archive_rejects_as_proxy: cfg.archive_rejects_as_proxy,
             include_unreviewed_as_keeper: true,
+            include_rejects_as_keeper: false,
             proxy_max_dimension: cfg.proxy_max_dimension,
             proxy_quality: cfg.proxy_quality,
             verify_lossless_roundtrip: cfg.verify_lossless_roundtrip,
@@ -130,6 +134,38 @@ pub struct SingleExtractReport {
     pub bit_exact: bool,
 }
 
+/// Decides for each photo whether it is stored in full quality.
+///
+/// Exact duplicates share one blob, so they share one decision: a keeper anywhere in the
+/// group keeps the whole group lossless, otherwise the primary photo decides.
+fn full_quality_flags(photos: &[PhotoEntry], opts: &PackOptions) -> Vec<bool> {
+    let mut culling_by_group: HashMap<u32, CullingState> = HashMap::new();
+    for p in photos {
+        let Some(gid) = p.duplicate_group_id else {
+            continue;
+        };
+        if p.culling == CullingState::Keeper {
+            culling_by_group.insert(gid, CullingState::Keeper);
+        } else if !p.is_duplicate_secondary {
+            culling_by_group.entry(gid).or_insert(p.culling);
+        }
+    }
+    photos
+        .iter()
+        .map(|p| {
+            let state = p
+                .duplicate_group_id
+                .and_then(|gid| culling_by_group.get(&gid).copied())
+                .unwrap_or(p.culling);
+            match state {
+                CullingState::Keeper => true,
+                CullingState::Unreviewed => opts.include_unreviewed_as_keeper,
+                CullingState::Reject => opts.include_rejects_as_keeper,
+            }
+        })
+        .collect()
+}
+
 /// Estimates real-time `.npot` archive savings based on current culling, burst, and dedup states.
 pub fn estimate_archive_savings(
     photos: &[PhotoEntry],
@@ -137,61 +173,38 @@ pub fn estimate_archive_savings(
 ) -> ArchiveSavingsEstimate {
     let mut total_input_bytes = 0u64;
     let mut keeper_count = 0usize;
-    let mut keeper_jpeg_count = 0usize;
-    let mut keeper_heif_count = 0usize;
     let mut reject_count = 0usize;
-    let mut duplicate_secondary_count = 0usize;
     let mut unreviewed_count = 0usize;
+    let mut full_count = 0usize;
+    let mut small_count = 0usize;
+    let mut left_out_count = 0usize;
+    let mut duplicate_count = 0usize;
     let mut estimated_output_bytes = 0u64;
 
-    for p in photos {
+    for (p, full) in photos.iter().zip(full_quality_flags(photos, opts)) {
         total_input_bytes += p.size_bytes;
-
-        if p.is_duplicate_secondary {
-            duplicate_secondary_count += 1;
-            estimated_output_bytes += 256;
-            continue;
+        match p.culling {
+            CullingState::Keeper => keeper_count += 1,
+            CullingState::Reject => reject_count += 1,
+            CullingState::Unreviewed => unreviewed_count += 1,
         }
 
-        let effective_state = match p.culling {
-            CullingState::Keeper => {
-                keeper_count += 1;
-                CullingState::Keeper
-            }
-            CullingState::Reject => {
-                reject_count += 1;
-                CullingState::Reject
-            }
-            CullingState::Unreviewed => {
-                unreviewed_count += 1;
-                if opts.include_unreviewed_as_keeper {
-                    CullingState::Keeper
-                } else {
-                    CullingState::Reject
-                }
-            }
-        };
-
-        match effective_state {
-            CullingState::Keeper => match p.format {
-                PhotoFormat::Jpeg => {
-                    keeper_jpeg_count += 1;
-                    estimated_output_bytes += (p.size_bytes as f64 * 0.78) as u64;
-                }
-                PhotoFormat::Heif => {
-                    keeper_heif_count += 1;
-                    estimated_output_bytes += p.size_bytes;
-                }
-            },
-            CullingState::Reject => {
-                if opts.archive_rejects_as_proxy {
-                    let est_proxy = 92_000u64
-                        .min((p.size_bytes as f64 * 0.15) as u64)
-                        .max(8_192);
-                    estimated_output_bytes += est_proxy;
-                }
-            }
-            CullingState::Unreviewed => {}
+        if !full && !opts.archive_rejects_as_proxy {
+            left_out_count += 1;
+        } else if p.is_duplicate_secondary {
+            duplicate_count += 1;
+            estimated_output_bytes += 256;
+        } else if full {
+            full_count += 1;
+            estimated_output_bytes += match p.format {
+                PhotoFormat::Jpeg => (p.size_bytes as f64 * 0.78) as u64,
+                PhotoFormat::Heif => p.size_bytes,
+            };
+        } else {
+            small_count += 1;
+            estimated_output_bytes += 92_000u64
+                .min((p.size_bytes as f64 * 0.15) as u64)
+                .max(8_192);
         }
     }
 
@@ -206,11 +219,12 @@ pub fn estimate_archive_savings(
         total_photos: photos.len(),
         total_input_bytes,
         keeper_count,
-        keeper_jpeg_count,
-        keeper_heif_count,
         reject_count,
-        duplicate_secondary_count,
         unreviewed_count,
+        full_count,
+        small_count,
+        left_out_count,
+        duplicate_count,
         estimated_output_bytes,
         estimated_savings_bytes,
         estimated_savings_pct,
@@ -297,37 +311,15 @@ fn write_archive(
     let total_input_files = photos.len();
     let total_original_bytes: u64 = photos.iter().map(|p| p.size_bytes).sum();
 
-    // Exact duplicates share one blob, so they share one decision: a keeper anywhere in the
-    // group keeps the whole group lossless, otherwise the primary photo decides.
-    let mut culling_by_group: HashMap<u32, CullingState> = HashMap::new();
-    for p in photos {
-        let Some(gid) = p.duplicate_group_id else {
-            continue;
-        };
-        if p.culling == CullingState::Keeper {
-            culling_by_group.insert(gid, CullingState::Keeper);
-        } else if !p.is_duplicate_secondary {
-            culling_by_group.entry(gid).or_insert(p.culling);
-        }
-    }
-
-    let effective_is_reject = |p: &PhotoEntry| -> bool {
-        let state = p
-            .duplicate_group_id
-            .and_then(|gid| culling_by_group.get(&gid).copied())
-            .unwrap_or(p.culling);
-        state == CullingState::Reject
-            || (state == CullingState::Unreviewed && !opts.include_unreviewed_as_keeper)
-    };
-
-    let mut active_photos: Vec<&PhotoEntry> = Vec::with_capacity(photos.len());
+    let full_flags = full_quality_flags(photos, opts);
+    let mut active_photos: Vec<(&PhotoEntry, bool)> = Vec::with_capacity(photos.len());
     let mut skipped_rejects = 0usize;
-    for p in photos {
-        if effective_is_reject(p) && !opts.archive_rejects_as_proxy {
+    for (p, full) in photos.iter().zip(full_flags) {
+        if !full && !opts.archive_rejects_as_proxy {
             skipped_rejects += 1;
             continue;
         }
-        active_photos.push(p);
+        active_photos.push((p, full));
     }
 
     let file = File::create(tmp_archive)?;
@@ -361,7 +353,7 @@ fn write_archive(
         // Encode only this bounded chunk in parallel, then write & release immediately!
         let prepared_chunk: Vec<Result<PreparedItem>> = chunk
             .par_iter()
-            .map(|p| {
+            .map(|&(p, full)| {
                 if cancel.is_cancelled() {
                     return Err(NanopottError::Cancelled);
                 }
@@ -371,7 +363,7 @@ fn write_archive(
                 let original_size = raw_bytes.len() as u64;
                 let original_blake3 = blake3::hash(&raw_bytes).to_hex().to_string();
 
-                let (role, codec, blob_bytes) = if effective_is_reject(p) {
+                let (role, codec, blob_bytes) = if !full {
                     // Without a smaller proxy the original bytes are kept
                     match generate_proxy_bytes(
                         &p.path,
@@ -965,6 +957,44 @@ pub fn restore_archive_with_progress(
         total_restored_bytes,
         elapsed_ms: started.elapsed().as_millis() as u64,
     })
+}
+
+/// Restores everything into a new folder next to the archive, named after the archive.
+/// Existing folders are never touched, and nothing is left behind when it fails or is cancelled.
+pub fn extract_next_to_archive(
+    archive_path: &Path,
+    cancel: &CancelToken,
+    progress: ProgressCallback<'_>,
+) -> Result<RestoreReport> {
+    // Reading the list first avoids an empty folder for a file that is not an archive
+    read_archive_manifest(archive_path)?;
+    let folder = create_folder_for(archive_path)?;
+    let report = restore_archive_with_progress(archive_path, &folder, false, cancel, progress);
+    if report.is_err() {
+        let _ = fs::remove_dir_all(&folder);
+    }
+    report
+}
+
+fn create_folder_for(archive_path: &Path) -> Result<PathBuf> {
+    let parent = archive_path.parent().unwrap_or(Path::new(""));
+    let stem = archive_path.file_stem().unwrap_or_default();
+    for idx in 1..10_000u32 {
+        let mut name = stem.to_os_string();
+        if idx > 1 {
+            name.push(format!(" ({idx})"));
+        }
+        let folder = parent.join(name);
+        // Not create_dir_all: that would also accept a folder that is already there
+        match fs::create_dir(&folder) {
+            Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => {}
+            Err(e) => return Err(e.into()),
+            Ok(()) => return Ok(folder),
+        }
+    }
+    Err(NanopottError::Archive(
+        "cannot find a free folder name".into(),
+    ))
 }
 
 fn sanitize_relative_path(rel: &str) -> PathBuf {

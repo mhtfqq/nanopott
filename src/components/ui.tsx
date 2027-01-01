@@ -139,12 +139,13 @@ export function Notice({
   tone,
   children,
 }: {
-  tone: "good" | "bad" | "info";
+  tone: "good" | "bad" | "warn" | "info";
   children: ReactNode;
 }) {
   const look = {
     good: "border-emerald-500/40 bg-emerald-950/30 text-emerald-100",
     bad: "border-rose-500/50 bg-rose-950/30 text-rose-100",
+    warn: "border-amber-400/50 bg-amber-950/30 text-amber-100",
     info: "border-[#2B2B32] bg-[#0E0E11] text-zinc-300",
   }[tone];
   return (
@@ -154,6 +155,9 @@ export function Notice({
       )}
       {tone === "bad" && (
         <WarningCircle size={18} weight="fill" className="shrink-0 mt-px text-rose-400" aria-hidden />
+      )}
+      {tone === "warn" && (
+        <WarningCircle size={18} weight="fill" className="shrink-0 mt-px text-amber-400" aria-hidden />
       )}
       <div className="min-w-0 space-y-1 leading-relaxed">{children}</div>
     </div>

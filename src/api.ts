@@ -12,6 +12,7 @@ import type {
   CullingState,
   DedupReport,
   FsCapabilityProbe,
+  LaunchRequest,
   PackOptions,
   PackReport,
   PhotoEntry,
@@ -107,3 +108,9 @@ export const extractNpotEntry = (archivePath: string, entryIndex: number, output
 export const verifyNpotArchive = (archivePath: string) => call<VerifyReport>("verify_npot_archive", { archivePath });
 export const restoreNpotArchive = (archivePath: string, outputDir: string, keepersOnly: boolean) => call<RestoreReport>("restore_npot_archive", { archivePath, outputDir, keepersOnly });
 export const cancelActiveOperation = () => call<void>("cancel_active_operation");
+export const launchRequest = () => call<LaunchRequest>("launch_request");
+export const extractLaunchedArchive = () => call<RestoreReport>("extract_launched_archive");
+export const showExtractedFolder = (path: string) => call<void>("show_extracted_folder", { path });
+export const closeApp = () => call<void>("close_app");
+export const fileMenuStatus = () => call<boolean | null>("file_menu_status");
+export const setFileMenu = (enabled: boolean, label: string) => call<boolean | null>("set_file_menu", { enabled, label });

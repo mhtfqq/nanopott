@@ -229,6 +229,7 @@ fn main() -> Result<()> {
             let opts = PackOptions {
                 archive_rejects_as_proxy: !drop_rejects,
                 include_unreviewed_as_keeper: true,
+                include_rejects_as_keeper: false,
                 proxy_max_dimension: proxy_dim,
                 proxy_quality,
                 verify_lossless_roundtrip: true,
@@ -349,6 +350,7 @@ fn main() -> Result<()> {
             let opts = PackOptions {
                 archive_rejects_as_proxy: true,
                 include_unreviewed_as_keeper: true,
+                include_rejects_as_keeper: false,
                 proxy_max_dimension: proxy_dim,
                 proxy_quality,
                 verify_lossless_roundtrip: true,

@@ -10,7 +10,7 @@ import {
   Package,
   SealCheck,
 } from "@phosphor-icons/react";
-import { archiveEntryImageUrl } from "../api";
+import { archiveEntryImageUrl, fileMenuStatus, setFileMenu } from "../api";
 import { useText, type Text } from "../i18n";
 import type {
   ArchiveEntry,
@@ -23,7 +23,7 @@ import type {
   RestoreReport,
   VerifyReport,
 } from "../types";
-import { baseName, formatBytes, formatPercent } from "../utils";
+import { baseName, errorText, formatBytes, formatPercent } from "../utils";
 import { Button, Choice, Dialog, EmptyState, Notice } from "./ui";
 
 export interface OpenArchive {
@@ -131,6 +131,8 @@ function Heading({ title, text }: { title: string; text: string }) {
   );
 }
 
+type PackScope = "all" | "small" | "kept";
+
 function CreateArchive({
   estimate,
   packOptions,
@@ -146,6 +148,12 @@ function CreateArchive({
   const c = t.archive.create;
   const [verified, setVerified] = useState<VerifyReport | null>(null);
 
+  // The next archive has not been checked yet
+  const packAgain = () => {
+    setVerified(null);
+    onPackAgain();
+  };
+
   if (packReport) {
     return (
       <div className="space-y-5">
@@ -160,6 +168,12 @@ function CreateArchive({
         <p className="text-sm text-zinc-200 break-all select-text rounded-lg border border-[#2B2B32] bg-[#0E0E11] p-3">
           {packReport.archive_path}
         </p>
+        {packReport.skipped_rejects > 0 && (
+          <Notice tone="warn">{c.doneLeftOut(packReport.skipped_rejects)}</Notice>
+        )}
+        {packReport.reject_proxy_count > 0 && (
+          <Notice tone="warn">{c.doneSmall(packReport.reject_proxy_count)}</Notice>
+        )}
         {verified ? <VerifyResult report={verified} /> : <Notice tone="info">{c.keepOriginals}</Notice>}
         <div className="flex flex-wrap gap-2">
           {!verified && (
@@ -175,7 +189,7 @@ function CreateArchive({
           <Button icon={FolderOpen} disabled={isBusy} onClick={onLookInside}>
             {c.look}
           </Button>
-          <Button tone="quiet" disabled={isBusy} onClick={onPackAgain}>
+          <Button tone="quiet" disabled={isBusy} onClick={packAgain}>
             {c.another}
           </Button>
         </div>
@@ -183,26 +197,51 @@ function CreateArchive({
     );
   }
 
-  const full = (estimate?.keeper_jpeg_count ?? 0) + (estimate?.keeper_heif_count ?? 0);
-  const unmarked = estimate?.unreviewed_count ?? 0;
-  const rejected = estimate?.reject_count ?? 0;
-  const reduced = rejected + (packOptions.include_unreviewed_as_keeper ? 0 : unmarked);
-  const duplicates = estimate?.duplicate_secondary_count ?? 0;
+  const small = estimate?.small_count ?? 0;
+  const leftOut = estimate?.left_out_count ?? 0;
+  const isEmpty = estimate !== null && leftOut === estimate.total_photos;
   const savedPct = Math.max(0, estimate?.estimated_savings_pct ?? 0);
+  const scope: PackScope = packOptions.include_rejects_as_keeper
+    ? "all"
+    : packOptions.archive_rejects_as_proxy
+      ? "small"
+      : "kept";
 
   const rows = [
-    { n: full, dot: "bg-sky-400", title: c.full, text: c.fullText },
-    packOptions.archive_rejects_as_proxy
-      ? { n: reduced, dot: "bg-amber-400", title: c.small, text: c.smallText }
-      : { n: reduced, dot: "bg-rose-400", title: c.left, text: c.leftText },
-    { n: duplicates, dot: "bg-zinc-400", title: c.duplicates, text: c.duplicatesText },
+    { n: estimate?.full_count ?? 0, dot: "bg-sky-400", title: c.full },
+    { n: small, dot: "bg-amber-400", title: c.small },
+    { n: leftOut, dot: "bg-rose-400", title: c.left },
+    {
+      n: estimate?.duplicate_count ?? 0,
+      dot: "bg-zinc-400",
+      title: c.duplicates,
+    },
   ].filter((row) => row.n > 0);
 
   return (
-    <div className="space-y-6">
+    <div className="space-y-5">
       <Heading title={c.title} text={c.text} />
 
-      {estimate && (
+      <Choice<PackScope>
+        question={c.question}
+        columns={3}
+        value={scope}
+        onChange={(value) =>
+          onUpdatePackOptions({
+            ...packOptions,
+            include_unreviewed_as_keeper: value === "all",
+            include_rejects_as_keeper: value === "all",
+            archive_rejects_as_proxy: value !== "kept",
+          })
+        }
+        options={[
+          { value: "all", label: c.all, text: c.allText, tag: c.recommended },
+          { value: "small", label: c.smallRest, text: c.smallRestText },
+          { value: "kept", label: c.keptOnly, text: c.keptOnlyText },
+        ]}
+      />
+
+      {estimate && !isEmpty && (
         <div className="rounded-xl bg-[#0B0B0E] border border-[#27272A] p-4">
           <div className="flex items-center gap-5">
             <div>
@@ -219,12 +258,15 @@ function CreateArchive({
               </div>
             </div>
           </div>
-          <p className="mt-2 text-sm text-emerald-300">
-            {c.saves(
-              formatBytes(Math.max(0, estimate.estimated_savings_bytes)),
-              formatPercent(savedPct),
-            )}
-          </p>
+          {/* Leaving photos out is not a saving, so it is not praised as one */}
+          {leftOut === 0 && (
+            <p className="mt-2 text-sm text-emerald-300">
+              {c.saves(
+                formatBytes(Math.max(0, estimate.estimated_savings_bytes)),
+                formatPercent(savedPct),
+              )}
+            </p>
+          )}
         </div>
       )}
 
@@ -232,52 +274,30 @@ function CreateArchive({
         <h2 className="text-sm font-medium text-zinc-100 mb-2">{c.inside}</h2>
         <ul className="rounded-lg border border-[#27272A] divide-y divide-[#222228]">
           {rows.map((row) => (
-            <li key={row.title} className="px-3.5 py-2.5 flex items-start gap-3">
-              <span className={`mt-1.5 w-2 h-2 rounded-full shrink-0 ${row.dot}`} aria-hidden />
-              <div className="flex-1 min-w-0">
-                <div className="text-sm text-zinc-100">{row.title}</div>
-                <div className="text-xs text-zinc-400 mt-0.5">{row.text}</div>
-              </div>
+            <li key={row.title} className="px-3.5 py-2 flex items-center gap-3">
+              <span className={`w-2 h-2 rounded-full shrink-0 ${row.dot}`} aria-hidden />
+              <div className="flex-1 min-w-0 text-sm text-zinc-100">{row.title}</div>
               <div className="text-sm text-zinc-200 shrink-0">{t.common.photos(row.n)}</div>
             </li>
           ))}
         </ul>
       </div>
 
-      {unmarked > 0 && (
-        <Choice
-          question={c.unmarkedQuestion(unmarked)}
-          columns={2}
-          value={packOptions.include_unreviewed_as_keeper ? "full" : "reduce"}
-          onChange={(value) =>
-            onUpdatePackOptions({
-              ...packOptions,
-              include_unreviewed_as_keeper: value === "full",
-            })
-          }
-          options={[
-            { value: "full", label: c.storeFull, tag: c.recommended },
-            { value: "reduce", label: c.likeRejected },
-          ]}
-        />
+      {isEmpty ? (
+        <Notice tone="warn">{c.nothing}</Notice>
+      ) : leftOut > 0 ? (
+        <Notice tone="warn">{c.warnLeftOut(leftOut)}</Notice>
+      ) : (
+        small > 0 && <Notice tone="warn">{c.warnSmall(small)}</Notice>
       )}
 
-      {reduced > 0 && (
-        <Choice
-          question={c.rejectedQuestion(rejected || reduced)}
-          columns={2}
-          value={packOptions.archive_rejects_as_proxy ? "small" : "none"}
-          onChange={(value) =>
-            onUpdatePackOptions({ ...packOptions, archive_rejects_as_proxy: value === "small" })
-          }
-          options={[
-            { value: "small", label: c.keepSmall, tag: c.recommended },
-            { value: "none", label: c.leaveOut },
-          ]}
-        />
-      )}
-
-      <Button tone="primary" size="lg" icon={Package} disabled={isBusy} onClick={onPack}>
+      <Button
+        tone="primary"
+        size="lg"
+        icon={Package}
+        disabled={isBusy || isEmpty}
+        onClick={onPack}
+      >
         {isBusy ? t.common.working : c.button}
       </Button>
     </div>
@@ -329,11 +349,20 @@ function OpenArchiveView({
 
   if (!openArchive) {
     return (
-      <EmptyState icon={Archive} title={o.title} text={o.text}>
-        <Button tone="primary" size="lg" icon={FolderOpen} disabled={isBusy} onClick={onOpenArchive}>
-          {o.button}
-        </Button>
-      </EmptyState>
+      <div className="space-y-6">
+        <EmptyState icon={Archive} title={o.title} text={o.text}>
+          <Button
+            tone="primary"
+            size="lg"
+            icon={FolderOpen}
+            disabled={isBusy}
+            onClick={onOpenArchive}
+          >
+            {o.button}
+          </Button>
+        </EmptyState>
+        <RightClickMenu />
+      </div>
     );
   }
 
@@ -411,6 +440,8 @@ function OpenArchiveView({
         {verified && <VerifyResult report={verified} />}
       </div>
 
+      <RightClickMenu />
+
       <div className="space-y-2.5">
         <div className="flex items-center justify-between gap-4">
           <h2 className="text-sm font-semibold text-zinc-50">{o.list}</h2>
@@ -472,6 +503,41 @@ function OpenArchiveView({
           onClose={() => setViewing(null)}
         />
       )}
+    </div>
+  );
+}
+
+/** Adds or removes "Extract" in the right-click menu of Explorer; empty on other systems. */
+function RightClickMenu() {
+  const o = useText().archive.open;
+  const [enabled, setEnabled] = useState<boolean | null>(null);
+  const [error, setError] = useState<string | null>(null);
+
+  useEffect(() => {
+    fileMenuStatus()
+      .then(setEnabled)
+      .catch(() => setEnabled(null));
+  }, []);
+
+  if (enabled === null) return null;
+  const change = () => {
+    setError(null);
+    setFileMenu(!enabled, o.menuLabel)
+      .then(setEnabled)
+      .catch((e) => setError(errorText(e)));
+  };
+  return (
+    <div className="space-y-3">
+      <div className="flex items-center justify-between gap-4">
+        <div>
+          <h2 className="text-sm font-semibold text-zinc-50">{o.menuTitle}</h2>
+          <p className="text-xs text-zinc-400 mt-0.5">
+            {o.menuText} {o.menuTextWin11}
+          </p>
+        </div>
+        <Button onClick={change}>{enabled ? o.menuOff : o.menuOn}</Button>
+      </div>
+      {error && <Notice tone="bad">{error}</Notice>}
     </div>
   );
 }

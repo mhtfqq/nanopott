@@ -88,7 +88,7 @@ const FILTERS: Record<PhotoFilter, (p: PhotoEntry) => boolean> = {
   duplicates: (p) => p.duplicate_group_id !== null,
 };
 
-export default function App() {
+export default function App({ archiveToOpen }: { archiveToOpen: string | null }) {
   const [config, setConfig] = useState<AppConfig>(DEFAULT_CONFIG);
   const [sourceDir, setSourceDir] = useState<string | null>(null);
   const [photos, setPhotos] = useState<PhotoEntry[]>([]);
@@ -109,6 +109,7 @@ export default function App() {
   const [packOptions, setPackOptions] = useState<PackOptions>({
     archive_rejects_as_proxy: true,
     include_unreviewed_as_keeper: true,
+    include_rejects_as_keeper: true,
     proxy_max_dimension: 1440,
     proxy_quality: 70,
     verify_lossless_roundtrip: true,
@@ -149,8 +150,9 @@ export default function App() {
       .then((cfg) => {
         setConfig(cfg);
         setPackOptions({
-          archive_rejects_as_proxy: cfg.archive_rejects_as_proxy,
+          archive_rejects_as_proxy: true,
           include_unreviewed_as_keeper: true,
+          include_rejects_as_keeper: true,
           proxy_max_dimension: cfg.proxy_max_dimension,
           proxy_quality: cfg.proxy_quality,
           verify_lossless_roundtrip: true,
@@ -160,6 +162,14 @@ export default function App() {
         }
       })
       .catch((e) => pushToast("error", errorText(e)));
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+
+  // An archive that was double-clicked in the file manager
+  useEffect(() => {
+    if (!archiveToOpen) return;
+    setActiveTab("archive");
+    void runTask(text().tasks.openArchive, () => showArchive(archiveToOpen));
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
@@ -580,10 +590,13 @@ export default function App() {
       pushToast("success", text().toast.archiveReady);
     });
 
+  const showArchive = async (path: string) =>
+    setOpenArchive({ path, manifest: await inspectNpotArchive(path) });
+
   const handleOpenArchive = () =>
     runTask(text().tasks.openArchive, async () => {
       const path = await pickArchiveFile(text().dialogs.openArchive);
-      if (path) setOpenArchive({ path, manifest: await inspectNpotArchive(path) });
+      if (path) await showArchive(path);
     });
 
   const handleSaveEntry = async (entryIndex: number) => {
