@@ -95,6 +95,8 @@ case "key":
     for down in [true, false] {
         CGEvent(keyboardEventSource: nil, virtualKey: codes[arguments[1]]!, keyDown: down)!
             .post(tap: .cghidEventTap)
+        // Events of a program that ends right away can get lost
+        Thread.sleep(forTimeInterval: 0.2)
     }
 default:
     fail("Unknown command")
