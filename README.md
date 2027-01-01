@@ -1,101 +1,151 @@
-# NanoPott
+<p align="center">
+  <img src="docs/images/banner.webp" alt="NanoPott: pick the best photos of a shoot, copy them, and store the rest in less space" width="100%">
+</p>
 
-High-speed Rust photo culler, zero-byte Reflink/Hardlink copier, and bit-exact lossless JPEG + compact proxy archiver for **Windows 10+** and **macOS** (Apple Silicon & Intel).
+<p align="center">
+  <img src="https://img.shields.io/badge/license-MIT-f59e0b?style=flat-square" alt="License: MIT">
+  <img src="https://img.shields.io/badge/Rust-2024_edition-f59e0b?style=flat-square&logo=rust&logoColor=white" alt="Rust 2024 edition">
+  <img src="https://img.shields.io/badge/Tauri-2-f59e0b?style=flat-square&logo=tauri&logoColor=white" alt="Tauri 2">
+  <img src="https://img.shields.io/badge/React-19-f59e0b?style=flat-square&logo=react&logoColor=white" alt="React 19">
+  <img src="https://img.shields.io/badge/Windows-10%2B-f59e0b?style=flat-square" alt="Windows 10 or newer">
+</p>
 
-## Architecture
+<p align="center">
+  <a href="#features">Features</a> ·
+  <a href="#get-started">Get started</a> ·
+  <a href="docs/user-guide.md">User guide</a> ·
+  <a href="docs/cli.md">Command line</a> ·
+  <a href="docs/architecture.md">Architecture</a> ·
+  <a href="CONTRIBUTING.md">Contributing</a>
+</p>
 
-- **`crates/nanopott-core`** — Pure Rust engine:
-  - Parallel folder scanner (`walkdir` + `rayon`) supporting `JPG`, `JPEG`, `HEIC`, `HEIF`, `HIF`
-  - Fast EXIF reader (`kamadak-exif`) + embedded EXIF thumbnails for the filmstrip
-  - HEIC/HEIF decoding through the operating system (Windows Imaging Component, macOS ImageIO)
-  - 3-stage exact deduplication (size bucketing → 64 KB head/tail hash → full **BLAKE3**)
-  - Burst sequence clustering (EXIF timestamp delta + 64-bit dHash) with center-weighted Laplacian sharpness measured on 1024 px frames
-  - 3-tier copy engine for **`M` shortcut**: **Reflink (CoW)** on macOS APFS / Windows ReFS → **Hardlink (0-byte)** on Windows NTFS same volume → **Atomic Full Copy** cross-volume, with BLAKE3 collision handling and **Undo**
-  - Modular lossless JPEG recompression (`LosslessCodec` trait) starting with **Microsoft `lepton_jpeg`** (~20–23% lossless savings, 100% bit-exact restore, ready for future JPEG XL plugin)
-  - **`.npot`** content-addressed, Zstd-indexed archive format (lossless keepers + compact ~95% smaller proxies for rejected burst frames + 0-byte deduplicated refs + full BLAKE3 verify & restore)
-  - Photos decoded at the same time share a memory budget of half the free memory, measured again all the time
-  - Double-click a `.npot` file to open it, or right-click and choose **Extract to a folder** (Windows; turn it on in the app under Archive > Open an archive)
-- **`crates/nanopott-cli`** — Command-line tool (`analyze`, `copy`, `probe`, `export-proxies`, `pack`, `inspect`, `extract`, `verify`, `restore`, `benchmark`)
-- **`src-tauri`** — Tauri v2 desktop shell: `commands/` (what the UI can ask for), `state.rs` (session and background saving), `images.rs` (the `npimg://` image protocol)
-- **`src/`** — React UI in Indonesian and English (`i18n/` holds every text): `photos.ts` and `shortcuts.ts` hold the logic without React, `hooks/` the state and the backend calls, `components/` what is drawn; `demo.ts` holds sample data for `pnpm dev` in a browser and is never part of a build
+NanoPott is a desktop app for photographers who come home with hundreds of nearly identical shots. It shows you which photo of each series is the sharpest, lets you keep or reject with one key, and copies your selection to another folder. Everything happens on your own computer, and **your original photos are never deleted**.
 
-## Quick Start
+It opens `JPG`, `JPEG`, `HEIC`, `HEIF` and `HIF` files, and speaks English and Indonesian.
 
-### Prerequisites
-- Rust toolchain (`rustc` + `cargo`)
-- Node.js 20+ & `pnpm`
-- Windows 10+ (WebView2 built-in; *HEIF Image Extensions* and *HEVC Video Extensions* from the Microsoft Store for HEIC photos) or macOS 11+ (Apple ImageIO HEIF built-in)
+## Features
 
-### Development (Desktop App)
+### Choose with the keyboard
+
+Step through a folder with the arrow keys. `K` keeps, `X` rejects, `M` copies the photo to your copy folder. Marks are saved as you go and are still there next time.
+
+![The main page: one large photo with its marks, and a filmstrip below](docs/images/choose.webp)
+
+### Find the sharpest of every series
+
+Shots taken right after each other are grouped and scored for sharpness. Keep the best of every group with one click, or compare the two sharpest side by side.
+
+![Groups of similar shots; the sharpest photo of each has a crown](docs/images/similar.webp)
+
+### More in the box
+
+<table>
+  <tr>
+    <td width="50%" valign="top">
+      <img src="docs/images/compare.webp" alt="Two photos side by side with their sharpness"><br>
+      <b>Compare</b><br>The two sharpest shots next to each other, with zoom.
+    </td>
+    <td width="50%" valign="top">
+      <img src="docs/images/duplicates.webp" alt="List of identical files"><br>
+      <b>Duplicates</b><br>Files with exactly the same content, whatever their names.
+    </td>
+  </tr>
+  <tr>
+    <td valign="top">
+      <img src="docs/images/archive-create.webp" alt="Creating an archive, with the expected size"><br>
+      <b>Archive</b><br>One smaller <code>.npot</code> file from which full-quality photos come back bit for bit.
+    </td>
+    <td valign="top">
+      <img src="docs/images/small-copies.webp" alt="Making small copies for sharing"><br>
+      <b>Small copies</b><br>Light JPGs for chat and email: all photos, or only the best.
+    </td>
+  </tr>
+</table>
+
+The [user guide](docs/user-guide.md) shows every page of the app.
+
+## Your photos are safe
+
+- Originals are only read. Rejecting a photo sets a mark and nothing else.
+- A new archive, a restored photo or a small copy never replaces an existing file.
+- Every photo in an archive is checked against its BLAKE3 hash when it is verified or restored.
+- Undo removes a copy only if it is unchanged and the original is still there.
+
+> [!IMPORTANT]
+> On the same NTFS drive, a copy made with `M` is normally a **hardlink**: it takes no extra space, but editing it also changes the original. If you edit photos in the copy folder, choose **Separate copies** in Settings.
+
+## Get started
+
+There is no ready-made download yet, so you build NanoPott from source. You need:
+
+- [Rust](https://rustup.rs) (stable)
+- [Node.js](https://nodejs.org) 22 or newer and [pnpm](https://pnpm.io)
+- Windows 10 or newer. For HEIC photos, also *HEIF Image Extensions* and *HEVC Video Extensions* from the Microsoft Store
+
+In the folder of this repository:
+
 ```bash
 pnpm install
-pnpm tauri dev
+pnpm tauri build --no-bundle
 ```
 
-### Checks
+The app is then at `target/release/nanopott-app.exe`. Use `pnpm tauri build` to make an installer as well.
+
+> [!NOTE]
+> The code also supports macOS 11 and newer, but it has not been tested on a Mac yet.
+
+## Keyboard shortcuts
+
+| Key | What it does |
+| :-- | :-- |
+| `←` `→` | Previous or next photo |
+| `K` | Keep |
+| `X` | Reject |
+| `U` | Remove the mark |
+| `M` | Copy to the copy folder |
+| `Ctrl` `Z` | Undo the last copy |
+| `Space` | Zoom in to check the focus |
+| `G` | Show many photos at once |
+| `F5` | Read the folder again |
+| `1` to `4` | Switch page |
+
+## Speed
+
+Measured on a 2017 laptop (Intel Core i7-7700HQ) with 15 photos of 21 megapixels from a Sony A7C, 71.5 MB in total:
+
+| Step | Time |
+| :-- | --: |
+| Find series and score sharpness | 0.1 s |
+| Make 15 small copies | 0.2 s |
+| Pack an archive, including a test that every photo can be restored | 2.6 s |
+| Verify the archive | 1.0 s |
+
+That archive kept the sharpest photo of each series in full quality and the others as small copies: 71.5 MB became 18.8 MB. With every photo in full quality, the same folder becomes 55.7 MB. Measure your own photos with [`nanopott benchmark`](docs/cli.md#benchmark).
+
+## Command line
+
+The same engine is available as a command-line tool for scripts:
+
 ```bash
-pnpm build    # also checks the types; the desktop crate needs the result
-pnpm lint
-pnpm test
-cargo fmt --all --check
-cargo clippy --workspace --all-targets -- -D warnings
-cargo test --workspace
-```
-`.github/workflows/ci.yml` runs all of them, and a production build, on Windows and macOS. `crates/nanopott-core/tests/data/version-1.npot` was written by the first version: archives like it must stay readable.
+cargo build --release -p nanopott-cli
 
-### Production Build (Windows `.msi`/`.exe` or macOS `.dmg`/`.app`)
-```bash
-pnpm tauri build
+nanopott analyze "D:/Photos/Trip"
+nanopott pack "D:/Photos/Trip" "D:/Archives/trip.npot" --keep-bursts
+nanopott verify "D:/Archives/trip.npot"
 ```
 
-### CLI Usage
-```bash
-# Analyze a photo folder (counts, exact duplicates, burst sequences)
-cargo run --release -p nanopott-cli -- analyze "D:/Photos/Trip"
+See the [command-line reference](docs/cli.md) for all commands and exit codes.
 
-# Run full throughput & compression benchmark (scan + dedup + bursts + pack + parallel verify)
-cargo run --release -p nanopott-cli -- benchmark "D:/Photos/Trip"
+## Documentation
 
-# Export standalone compact lossy proxies (~95% smaller)
-cargo run --release -p nanopott-cli -- export-proxies "D:/Photos/Trip" "D:/Proxies"
-
-# Pack a streaming .npot archive. Burst frames other than the sharpest are stored as small lossy
-# proxies; add --keep-bursts to keep every photo bit-exact
-cargo run --release -p nanopott-cli -- pack "D:/Photos/Trip" "D:/Archives/trip.npot"
-
-# Inspect manifest & list entries instantaneously (<5 ms)
-cargo run --release -p nanopott-cli -- inspect "D:/Archives/trip.npot" --list
-
-# Random-access extract a single bit-exact photo by entry index
-cargo run --release -p nanopott-cli -- extract "D:/Archives/trip.npot" 0 "D:/SingleExtract"
-
-# Verify bit-exact integrity of every blob in parallel
-cargo run --release -p nanopott-cli -- verify "D:/Archives/trip.npot"
-
-# Restore bit-exact keepers in parallel
-cargo run --release -p nanopott-cli -- restore "D:/Archives/trip.npot" "D:/Restored" --keepers-only
-```
-
-`export-proxies`, `pack`, `verify` and `restore` end with exit code 1 when a photo could not be read, is damaged or is missing in the result; the reasons are on stderr. Everything that is intact is still written.
-
-## Keyboard Shortcuts (Desktop App)
-| Key | Action |
-| :--- | :--- |
-| `←` / `→` | Navigate previous / next photo (with `N-1..N+3` preloading) |
-| `M` | Instant Copy to Saved Output Folder (Reflink → Hardlink → Copy) |
-| `Ctrl+Z` / `Cmd+Z` | Undo last `M` copy (removes destination file) |
-| `K` | Mark as **Keeper** (lossless bit-exact archive) |
-| `X` | Mark as **Reject** (compact lossy proxy or drop) |
-| `Space` | Toggle **100% pixel zoom** to inspect focus sharpness |
-| `G` | Toggle Loupe + Filmstrip vs Virtualized Contact Sheet Grid |
-| `1` / `2` / `3` / `4` | Switch between Cull, Bursts, Duplicates, and Archive `.npot` tabs |
-
-## Good to Know
-- **Hardlinks share one file.** On NTFS, `M` within one drive creates a hardlink: editing the photo in the output folder also changes the original. Choose *Reflink → Independent Full Copy* in Settings if you edit in place.
-- **Your files are never overwritten by a restore, a small copy or an undo.** Restoring and making small copies add `_2` to the name when a different file is already there; a new archive never replaces an existing file; undo keeps a copy that was edited or whose original is gone.
-- Settings, culling decisions and thumbnails live in the user profile. Set `NANOPOTT_DATA_DIR` to keep them in a folder of your choice.
-- The language button (ID / EN) is in the top bar; the first start follows the language of the system. **Refresh** (`F5`) reads the open folder again and keeps every mark.
-- **Start new** closes the folder and returns to the start page, where the last five folders are listed; its marks stay saved. It can also start the same folder over, which clears its marks and search results. Both forget the copy folder, and neither changes a photo.
+| Page | What is in it |
+| :-- | :-- |
+| [User guide](docs/user-guide.md) | Every page of the app, with pictures |
+| [Command line](docs/cli.md) | All commands, options and exit codes |
+| [Architecture](docs/architecture.md) | How the code is organised and why |
+| [Archive format](docs/archive-format.md) | The layout of a `.npot` file |
+| [Contributing](CONTRIBUTING.md) | Development setup, checks and rules |
 
 ## License
-MIT, see [LICENSE](LICENSE).
+
+[MIT](LICENSE)
