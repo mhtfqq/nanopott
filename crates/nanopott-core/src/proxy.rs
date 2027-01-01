@@ -4,7 +4,7 @@ use crate::decoder::{
 use crate::error::{NanopottError, Result};
 use crate::model::{CullingState, PhotoEntry, PhotoFormat};
 use crate::mpf;
-use crate::progress::{CancelToken, ProgressCallback, ProgressUpdate};
+use crate::progress::{CancelToken, PhotoCounter, ProgressCallback, ProgressUpdate};
 use image::DynamicImage;
 use jpeg_encoder::{ColorType, Encoder, SamplingFactor};
 use rayon::prelude::*;
@@ -13,11 +13,8 @@ use std::borrow::Cow;
 use std::collections::HashMap;
 use std::fs;
 use std::path::{Path, PathBuf};
-use std::sync::Mutex;
 use std::sync::atomic::{AtomicU64, Ordering};
-use std::time::{Duration, Instant};
-
-const REPORT_INTERVAL: Duration = Duration::from_millis(50);
+use std::time::Instant;
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct BatchProxyReport {
@@ -113,31 +110,7 @@ pub fn export_batch_proxies(
     let mut total_original_bytes = 0u64;
     let mut total_proxy_bytes = 0u64;
 
-    progress(ProgressUpdate::new(
-        "proxy",
-        0,
-        total,
-        format!("Generating {total} compact proxies ({max_dimension}px Q{quality})..."),
-    ));
-
-    // The lock keeps the reported numbers in order while several threads finish photos
-    let finished = Mutex::new((0usize, started));
-    let photo_done = || {
-        let mut guard = finished.lock().unwrap_or_else(|e| e.into_inner());
-        let (count, last_report) = &mut *guard;
-        *count += 1;
-        // Hundreds of photos per second would only keep the window busy
-        if *count < total && last_report.elapsed() < REPORT_INTERVAL {
-            return;
-        }
-        *last_report = Instant::now();
-        progress(ProgressUpdate::new(
-            "proxy",
-            *count,
-            total,
-            format!("Generated {count}/{total} proxies"),
-        ));
-    };
+    let counter = PhotoCounter::start("proxy", total, progress);
 
     let results: Vec<(u64, Result<u64>)> = targets
         .par_iter()
@@ -156,7 +129,7 @@ pub fn export_batch_proxies(
                 fs::rename(&tmp, &dest)?;
                 Ok(bytes.len() as u64)
             })();
-            photo_done();
+            counter.one_done();
             (p.size_bytes, res)
         })
         .collect();

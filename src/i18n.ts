@@ -134,6 +134,44 @@ const en = {
     overexposedHint: (pct: string) => `${pct}% of the photo is completely white`,
     compareTitle: (id: number) => `Compare: group ${id}`,
   },
+  search: {
+    running: {
+      duplicates: "Looking for duplicates",
+      similar: "Looking for similar shots",
+    } as Record<"duplicates" | "similar", string>,
+    done: "Search finished",
+    stopped: "Search stopped",
+    failed: "The search did not work",
+    intro: (n: number) => `Checking ${photosEn(n)}. Your photos are only read, never changed.`,
+    step: {
+      duplicates: "Find identical files",
+      similar: "Compare similar shots and their sharpness",
+    } as Record<"duplicates" | "similar", string>,
+    stepText: {
+      duplicates: "Files with the same size are compared completely.",
+      similar: "Photos taken right after each other are compared.",
+    } as Record<"duplicates" | "similar", string>,
+    timeLeft: (seconds: number) =>
+      seconds < 60
+        ? `About ${num(seconds)} ${seconds === 1 ? "second" : "seconds"} left`
+        : `About ${num(Math.ceil(seconds / 60))} ${seconds === 60 ? "minute" : "minutes"} left`,
+    foundSimilar: (groups: number, n: number) =>
+      groups
+        ? `${num(groups)} ${groups === 1 ? "group" : "groups"} of similar shots found, ${photosEn(n)} in total.`
+        : "No similar shots found.",
+    foundDuplicates: (n: number, size: string) =>
+      n
+        ? `${num(n)} extra ${n === 1 ? "copy" : "copies"} found, using ${size}.`
+        : "No duplicates found. Every photo is unique.",
+    copiesLeftOut: (n: number) =>
+      `${num(n)} extra ${n === 1 ? "copy" : "copies"} of the same file were left out. You can see them under Duplicates.`,
+    nextStep: {
+      duplicates: "Nothing was deleted or marked. You decide what happens to the extra copies.",
+      similar: "The sharpest photo of each group is marked. You decide which ones to keep.",
+    } as Record<"duplicates" | "similar", string>,
+    showResults: "Show results",
+    stoppedText: "No photo was changed. You can search again at any time.",
+  },
   duplicates: {
     title: "Duplicates",
     text: "Files that are exactly the same, even when their names differ.",
@@ -312,7 +350,6 @@ const en = {
       `${num(n)} of them only as a small copy, in the folder "_proxies". The archive has no full-size version of these.`,
   },
   progress: {
-    burst: "Looking for similar shots",
     proxy: "Making small copies",
     warm_cache: "Preparing thumbnails",
     pack: "Creating the archive",
@@ -322,8 +359,6 @@ const en = {
   tasks: {
     open: "Opening the folder",
     refresh: "Refreshing",
-    duplicates: "Finding duplicates",
-    bursts: "Finding similar shots",
     marks: "Changing the marks",
     copy: "Copying",
     undo: "Undo",
@@ -353,8 +388,6 @@ const en = {
     undone: (name: string) => `Copy of ${name} removed`,
     undoKept: (name: string) =>
       `${name} was not removed: it was there before, was edited, or is the only copy left`,
-    foundDuplicates: (n: number) => (n ? `${num(n)} extra copies found` : "No duplicates found"),
-    foundBursts: (n: number) => (n ? `${num(n)} groups found` : "No similar shots found"),
     marked: (n: number) => `Marks changed for ${photosEn(n)}`,
     groupDone: "Sharpest photo kept, the rest rejected",
     groupCopied: "Sharpest photo copied, the rest rejected",
@@ -503,6 +536,43 @@ const id: Text = {
     overexposed: "Terlalu terang",
     overexposedHint: (pct) => `${pct}% bagian foto putih polos`,
     compareTitle: (n) => `Bandingkan: kelompok ${n}`,
+  },
+  search: {
+    running: { duplicates: "Mencari foto kembar", similar: "Mencari foto mirip" },
+    done: "Pencarian selesai",
+    stopped: "Pencarian dihentikan",
+    failed: "Pencarian tidak berhasil",
+    intro: (n) => `Memeriksa ${fotoId(n)}. Foto Anda hanya dibaca, tidak diubah.`,
+    step: {
+      duplicates: "Cari file yang sama persis",
+      similar: "Bandingkan foto yang mirip dan ketajamannya",
+    },
+    stepText: {
+      duplicates: "File yang ukurannya sama dibandingkan seluruh isinya.",
+      similar: "Foto yang diambil beruntun dibandingkan satu per satu.",
+    },
+    timeLeft: (seconds) =>
+      seconds < 60
+        ? `Sekitar ${num(seconds)} detik lagi`
+        : `Sekitar ${num(Math.ceil(seconds / 60))} menit lagi`,
+    foundSimilar: (groups, n) =>
+      groups
+        ? `Ditemukan ${num(groups)} kelompok foto mirip, seluruhnya ${fotoId(n)}.`
+        : "Tidak ada foto mirip.",
+    foundDuplicates: (n, size) =>
+      n
+        ? `Ditemukan ${num(n)} salinan berlebih yang memakai ${size}.`
+        : "Tidak ada foto kembar. Semua foto berbeda.",
+    copiesLeftOut: (n) =>
+      `${num(n)} salinan dari file yang sama tidak ikut dibandingkan. Anda bisa melihatnya di Foto kembar.`,
+    nextStep: {
+      duplicates:
+        "Belum ada yang dihapus atau ditandai. Anda yang menentukan nasib salinan berlebih itu.",
+      similar:
+        "Foto paling tajam di tiap kelompok sudah ditandai. Anda yang menentukan mana yang dipilih.",
+    },
+    showResults: "Lihat hasil",
+    stoppedText: "Tidak ada foto yang diubah. Anda bisa mencari lagi kapan saja.",
   },
   duplicates: {
     title: "Foto kembar",
@@ -681,7 +751,6 @@ const id: Text = {
       `${num(n)} di antaranya hanya salinan kecil, ada di folder "_proxies". Arsip ini tidak punya versi ukuran penuhnya.`,
   },
   progress: {
-    burst: "Mencari foto mirip",
     proxy: "Membuat salinan kecil",
     warm_cache: "Menyiapkan gambar kecil",
     pack: "Membuat arsip",
@@ -691,8 +760,6 @@ const id: Text = {
   tasks: {
     open: "Membuka folder",
     refresh: "Refresh",
-    duplicates: "Mencari foto kembar",
-    bursts: "Mencari foto mirip",
     marks: "Mengubah tanda",
     copy: "Menyalin",
     undo: "Membatalkan salinan",
@@ -722,8 +789,6 @@ const id: Text = {
     undone: (name) => `Salinan ${name} dihapus`,
     undoKept: (name) =>
       `${name} tidak dihapus: file itu sudah ada sebelumnya, sudah diedit, atau tinggal satu-satunya`,
-    foundDuplicates: (n) => (n ? `${num(n)} salinan berlebih ditemukan` : "Tidak ada foto kembar"),
-    foundBursts: (n) => (n ? `${num(n)} kelompok ditemukan` : "Tidak ada foto mirip"),
     marked: (n) => `Tanda ${fotoId(n)} diubah`,
     groupDone: "Foto paling tajam dipilih, sisanya ditolak",
     groupCopied: "Foto paling tajam disalin, sisanya ditolak",

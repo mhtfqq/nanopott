@@ -177,7 +177,7 @@ export function ProgressBar({
   return (
     <div
       role="progressbar"
-      aria-valuenow={pct}
+      aria-valuenow={total > 0 ? pct : undefined}
       aria-valuemin={0}
       aria-valuemax={100}
       aria-label={label}
@@ -192,7 +192,11 @@ export function ProgressBar({
         )}
       </div>
       <div className="h-1.5 rounded-full bg-zinc-800 overflow-hidden">
-        <div style={{ width: `${pct}%` }} className="h-full bg-amber-400 transition-all" />
+        {total > 0 ? (
+          <div style={{ width: `${pct}%` }} className="h-full bg-amber-400 transition-all" />
+        ) : (
+          <div className="h-full bg-amber-400/50 animate-pulse" />
+        )}
       </div>
     </div>
   );

@@ -60,6 +60,10 @@ pub struct PhotoEntry {
     pub blake3_hash: Option<String>,
     pub dhash: Option<u64>,
     pub sharpness: Option<f32>,
+    /// Scores of the camera preview are lower than those of the photo itself, so the two kinds
+    /// must never be compared with each other.
+    #[serde(default)]
+    pub scored_from_preview: bool,
     pub highlight_clip_pct: Option<f32>,
     pub shadow_clip_pct: Option<f32>,
     pub burst_group_id: Option<u32>,

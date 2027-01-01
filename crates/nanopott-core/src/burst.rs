@@ -1,14 +1,17 @@
-use crate::decoder::decode_photo_resized;
+use crate::decoder::{apply_exif_orientation, decode_photo_resized, resize_longest_edge};
 use crate::error::{NanopottError, Result};
-use crate::model::{BurstGroup, BurstReport, CullingState, PhotoEntry};
-use crate::progress::{CancelToken, ProgressCallback, ProgressUpdate, noop_progress};
-use image::DynamicImage;
+use crate::model::{BurstGroup, BurstReport, CullingState, PhotoEntry, PhotoFormat};
+use crate::mpf;
+use crate::progress::{CancelToken, PhotoCounter, ProgressCallback, ProgressUpdate, noop_progress};
+use image::{DynamicImage, GrayImage};
 use rayon::prelude::*;
+use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::time::Instant;
 
 /// Longest edge used for focus, exposure and similarity scoring.
 const SCORING_DIMENSION: u32 = 1024;
 
+#[derive(Clone, Copy)]
 struct FrameScore {
     dhash: u64,
     sharpness: f32,
@@ -18,14 +21,97 @@ struct FrameScore {
 
 impl FrameScore {
     fn of(img: &DynamicImage) -> Self {
-        let (highlight_clip_pct, shadow_clip_pct) = compute_exposure_clipping(img);
+        let gray = img.to_luma8();
+        let (highlight_clip_pct, shadow_clip_pct) = exposure_clipping(&gray);
         Self {
-            dhash: compute_dhash(img),
-            sharpness: compute_sharpness_score(img),
+            dhash: dhash(&gray),
+            sharpness: sharpness(&gray),
             highlight_clip_pct,
             shadow_clip_pct,
         }
     }
+
+    /// The score from an earlier search, when it was made from the same `source`.
+    fn known(photo: &PhotoEntry, source: Source) -> Option<Self> {
+        (photo.scored_from_preview == (source == Source::Preview)).then_some(())?;
+        Some(Self {
+            dhash: photo.dhash?,
+            sharpness: photo.sharpness?,
+            highlight_clip_pct: photo.highlight_clip_pct?,
+            shadow_clip_pct: photo.shadow_clip_pct?,
+        })
+    }
+
+    /// `None` when the photo cannot be read or has no preview that is large enough.
+    fn measure(photo: &PhotoEntry, source: Source) -> Option<Self> {
+        let img = match source {
+            Source::Preview if photo.format == PhotoFormat::Jpeg => {
+                let preview = mpf::large_preview(&photo.path, SCORING_DIMENSION)?;
+                let small = resize_longest_edge(&preview, SCORING_DIMENSION).ok()?;
+                apply_exif_orientation(small, photo.orientation)
+            }
+            Source::Preview => return None,
+            Source::Photo => decode_photo_resized(
+                &photo.path,
+                photo.format,
+                photo.orientation,
+                SCORING_DIMENSION,
+            )
+            .ok()?,
+        };
+        Some(Self::of(&img))
+    }
+}
+
+/// What a score was measured on. The embedded 160 px thumbnails are too small to tell slightly
+/// soft frames apart, so they are never used.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Source {
+    /// The large preview many cameras store in the file: about ten times faster
+    Preview,
+    Photo,
+}
+
+/// Scores photos that were taken right after each other. They will be compared, so all of them
+/// are measured in the same way: on the previews only if every photo has one.
+fn score_series(
+    photos: &[PhotoEntry],
+    series: &[usize],
+    cancel: &CancelToken,
+    counter: &PhotoCounter<'_>,
+) -> (Source, Vec<Option<FrameScore>>) {
+    let score_all = |source: Source| {
+        let counted = AtomicUsize::new(0);
+        let unusable = AtomicBool::new(false);
+        let scores: Vec<Option<FrameScore>> = series
+            .par_iter()
+            .map(|&i| {
+                if cancel.is_cancelled() || unusable.load(Ordering::Relaxed) {
+                    return None;
+                }
+                let score = FrameScore::known(&photos[i], source)
+                    .or_else(|| FrameScore::measure(&photos[i], source));
+                if score.is_none() && source == Source::Preview {
+                    unusable.store(true, Ordering::Relaxed);
+                    return None;
+                }
+                counter.one_done();
+                counted.fetch_add(1, Ordering::Relaxed);
+                score
+            })
+            .collect();
+        (scores, counted.into_inner())
+    };
+
+    let known = |&i: &usize| FrameScore::known(&photos[i], Source::Photo).is_some();
+    if !series.iter().all(known) {
+        let (scores, counted) = score_all(Source::Preview);
+        if scores.iter().all(Option::is_some) || cancel.is_cancelled() {
+            return (Source::Preview, scores);
+        }
+        counter.take_back(counted);
+    }
+    (Source::Photo, score_all(Source::Photo).0)
 }
 
 /// Marks the sharpest frame of every burst as keeper and the other frames as reject.
@@ -47,10 +133,11 @@ pub fn auto_cull_bursts(photos: &mut [PhotoEntry]) -> Vec<u64> {
 
 /// Computes a 64-bit difference hash (dHash) over a 9x8 luminance grid.
 pub fn compute_dhash(img: &DynamicImage) -> u64 {
-    let small = img
-        .grayscale()
-        .resize_exact(9, 8, image::imageops::FilterType::Triangle);
-    let luma = small.to_luma8();
+    dhash(&img.to_luma8())
+}
+
+fn dhash(gray: &GrayImage) -> u64 {
+    let luma = image::imageops::resize(gray, 9, 8, image::imageops::FilterType::Triangle);
     let mut hash: u64 = 0;
     let mut bit = 0u32;
     for y in 0..8 {
@@ -68,7 +155,10 @@ pub fn compute_dhash(img: &DynamicImage) -> u64 {
 
 /// Computes a resolution-normalized focus/sharpness score using center-weighted Laplacian variance.
 pub fn compute_sharpness_score(img: &DynamicImage) -> f32 {
-    let gray = img.grayscale().to_luma8();
+    sharpness(&img.to_luma8())
+}
+
+fn sharpness(gray: &GrayImage) -> f32 {
     let (w, h) = gray.dimensions();
     if w < 4 || h < 4 {
         return 0.0;
@@ -79,36 +169,41 @@ pub fn compute_sharpness_score(img: &DynamicImage) -> f32 {
     let y0 = (h / 5).max(1);
     let y1 = (h - h / 5).min(h - 1);
 
-    let mut sum = 0.0f64;
-    let mut sum_sq = 0.0f64;
-    let mut count = 0u64;
-
-    for y in y0..y1 {
-        for x in x0..x1 {
-            let c = gray.get_pixel(x, y)[0] as f64;
-            let n = gray.get_pixel(x, y - 1)[0] as f64;
-            let s = gray.get_pixel(x, y + 1)[0] as f64;
-            let e = gray.get_pixel(x + 1, y)[0] as f64;
-            let w_px = gray.get_pixel(x - 1, y)[0] as f64;
-            let lap = n + s + e + w_px - 4.0 * c;
-            sum += lap;
-            sum_sq += lap * lap;
-            count += 1;
+    let width = w as usize;
+    let columns = x0 as usize..x1 as usize;
+    let count = u64::from(y1.saturating_sub(y0)) * columns.len() as u64;
+    let (mut sum, mut sum_sq) = (0i64, 0i64);
+    for y in y0 as usize..y1 as usize {
+        let row = |y: usize| &gray.as_raw()[y * width..(y + 1) * width];
+        let (above, line, below) = (row(y - 1), row(y), row(y + 1));
+        // 32 bits are enough for one row and let the compiler use SIMD
+        let (mut row_sum, mut row_sq) = (0i32, 0i64);
+        for x in columns.clone() {
+            let px = |line: &[u8], x: usize| i32::from(line[x]);
+            let lap =
+                px(above, x) + px(below, x) + px(line, x - 1) + px(line, x + 1) - 4 * px(line, x);
+            row_sum += lap;
+            row_sq += i64::from(lap * lap);
         }
+        sum += i64::from(row_sum);
+        sum_sq += row_sq;
     }
 
     if count == 0 {
         return 0.0;
     }
 
-    let mean = sum / (count as f64);
-    let variance = (sum_sq / (count as f64)) - mean * mean;
+    let mean = sum as f64 / (count as f64);
+    let variance = (sum_sq as f64 / (count as f64)) - mean * mean;
     variance.max(0.0) as f32
 }
 
 /// Computes highlight clipping (>= 250) and shadow clipping (<= 5) percentages (0.0..100.0).
 pub fn compute_exposure_clipping(img: &DynamicImage) -> (f32, f32) {
-    let gray = img.grayscale().to_luma8();
+    exposure_clipping(&img.to_luma8())
+}
+
+fn exposure_clipping(gray: &GrayImage) -> (f32, f32) {
     let total = (gray.width() as u64) * (gray.height() as u64);
     if total == 0 {
         return (0.0, 0.0);
@@ -155,8 +250,8 @@ pub fn detect_bursts(
     })
 }
 
-/// Production burst detector with bounded parallel chunks, exposure-aware focus ranking,
-/// cooperative cancellation, and live progress reporting for tens of thousands of photos.
+/// Production burst detector with exposure-aware focus ranking, cooperative cancellation, and
+/// live progress reporting for tens of thousands of photos.
 pub fn detect_bursts_with_progress(
     photos: &mut [PhotoEntry],
     max_gap_secs: f64,
@@ -172,82 +267,42 @@ pub fn detect_bursts_with_progress(
         p.is_burst_best = false;
     }
 
-    // Identify indices temporally adjacent to another shot (skip decoding isolated photos!)
-    let mut temporal_candidates = vec![false; photos.len()];
-    for i in 0..photos.len() {
-        if photos[i].is_duplicate_secondary {
-            continue;
-        }
-        let ti = photos[i].captured_ms.unwrap_or(photos[i].modified_ms);
-        if i > 0 {
-            let prev_t = photos[i - 1]
-                .captured_ms
-                .unwrap_or(photos[i - 1].modified_ms);
-            if (ti - prev_t).abs() <= max_gap_ms {
-                temporal_candidates[i] = true;
-                temporal_candidates[i - 1] = true;
-            }
-        }
-    }
-
-    let candidate_indices: Vec<usize> = (0..photos.len())
-        .filter(|&i| temporal_candidates[i] && !photos[i].is_duplicate_secondary)
+    // Only photos taken right before or after another one are decoded at all. Extra copies of the
+    // same file are left out first, so they never come between two photos.
+    let visible: Vec<usize> = (0..photos.len())
+        .filter(|&i| !photos[i].is_duplicate_secondary)
         .collect();
+    let taken_ms = |i: usize| photos[i].captured_ms.unwrap_or(photos[i].modified_ms);
+    let series: Vec<&[usize]> = visible
+        .chunk_by(|&a, &b| (taken_ms(b) - taken_ms(a)).abs() <= max_gap_ms)
+        .filter(|series| series.len() > 1)
+        .collect();
+    let total_candidates = series.iter().map(|s| s.len()).sum();
 
-    let total_candidates = candidate_indices.len();
-    let mut completed = 0usize;
-
-    progress(ProgressUpdate::new(
-        "burst",
-        0,
-        total_candidates,
-        format!("Analyzing {total_candidates} temporal burst candidates..."),
-    ));
-
-    // Process in bounded chunks of 64 so cancellation responds promptly and RAM stays flat
-    for chunk in candidate_indices.chunks(64) {
-        if cancel.is_cancelled() {
-            return Err(NanopottError::Cancelled);
-        }
-
-        let scored: Vec<(usize, Option<FrameScore>)> = chunk
-            .par_iter()
-            .map(|&i| {
-                let p = &photos[i];
-                let already_scored =
-                    p.dhash.is_some() && p.sharpness.is_some() && p.highlight_clip_pct.is_some();
-                if already_scored || cancel.is_cancelled() {
-                    return (i, None);
-                }
-                // Embedded 160 px thumbnails are too small to tell slightly soft frames apart,
-                // so focus is always measured on the real pixels.
-                let score =
-                    decode_photo_resized(&p.path, p.format, p.orientation, SCORING_DIMENSION)
-                        .map(|img| FrameScore::of(&img));
-                (i, score.ok())
-            })
-            .collect();
-
-        for (i, score) in scored {
-            if let Some(score) = score {
-                photos[i].dhash = Some(score.dhash);
-                photos[i].sharpness = Some(score.sharpness);
-                photos[i].highlight_clip_pct = Some(score.highlight_clip_pct);
-                photos[i].shadow_clip_pct = Some(score.shadow_clip_pct);
-            }
-        }
-
-        completed += chunk.len();
-        progress(ProgressUpdate::new(
-            "burst",
-            completed,
-            total_candidates,
-            format!("Scored {}/{} burst candidates", completed, total_candidates),
-        ));
-    }
-
+    let counter = PhotoCounter::start("burst", total_candidates, progress);
+    let scored: Vec<(Source, Vec<Option<FrameScore>>)> = series
+        .par_iter()
+        .map(|series| score_series(photos, series, cancel, &counter))
+        .collect();
     if cancel.is_cancelled() {
         return Err(NanopottError::Cancelled);
+    }
+
+    let scored: Vec<(usize, Source, FrameScore)> = series
+        .iter()
+        .zip(scored)
+        .flat_map(|(series, (source, scores))| {
+            let found = series.iter().zip(scores);
+            found.filter_map(move |(&i, score)| Some((i, source, score?)))
+        })
+        .collect();
+    for (i, source, score) in scored {
+        let p = &mut photos[i];
+        p.dhash = Some(score.dhash);
+        p.sharpness = Some(score.sharpness);
+        p.highlight_clip_pct = Some(score.highlight_clip_pct);
+        p.shadow_clip_pct = Some(score.shadow_clip_pct);
+        p.scored_from_preview = source == Source::Preview;
     }
 
     // Chronological clustering pass
@@ -367,4 +422,74 @@ pub fn detect_bursts_with_progress(
         total_reclaimable_bytes,
         elapsed_ms: started.elapsed().as_millis() as u64,
     })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::encode_proxy_jpeg;
+    use crate::mpf::tests::with_preview;
+    use crate::scanner::scan_folder;
+    use image::{Rgb, RgbImage};
+    use std::fs;
+
+    /// A checkerboard; smaller `contrast` looks less sharp.
+    fn board(width: u32, height: u32, contrast: u8) -> Vec<u8> {
+        let img = RgbImage::from_fn(width, height, |x, y| {
+            Rgb([100 + ((x / 16 + y / 16) % 2) as u8 * contrast; 3])
+        });
+        encode_proxy_jpeg(&DynamicImage::ImageRgb8(img), 90).unwrap()
+    }
+
+    #[test]
+    fn a_series_is_scored_from_previews_only_when_every_photo_has_one() {
+        let dir = tempfile::tempdir().unwrap();
+        let with =
+            |contrast| with_preview(&board(1536, 1024, contrast), &board(1200, 800, contrast));
+        fs::write(dir.path().join("a.jpg"), with(60)).unwrap();
+        fs::write(dir.path().join("b.jpg"), with(120)).unwrap();
+        let scan = || {
+            let mut photos = scan_folder(dir.path(), true).unwrap().photos;
+            photos.iter_mut().for_each(|p| p.captured_ms = Some(1000));
+            photos
+        };
+        let best = |photos: &[PhotoEntry]| {
+            let best = photos.iter().find(|p| p.is_burst_best).unwrap();
+            best.file_name.clone()
+        };
+
+        let mut photos = scan();
+        detect_bursts(&mut photos, 2.0, 64);
+        assert!(photos.iter().all(|p| p.scored_from_preview));
+        assert_eq!(best(&photos), "b.jpg");
+
+        // A photo without a preview joins: earlier preview scores must not be compared with it
+        fs::write(dir.path().join("c.jpg"), board(1536, 1024, 90)).unwrap();
+        let mut more = scan();
+        for (new, old) in more.iter_mut().zip(&photos) {
+            new.clone_from(old);
+        }
+        detect_bursts(&mut more, 2.0, 64);
+        assert!(
+            more.iter()
+                .all(|p| !p.scored_from_preview && p.sharpness.is_some())
+        );
+        assert_eq!(best(&more), "b.jpg");
+    }
+
+    #[test]
+    fn an_extra_copy_between_two_photos_does_not_hide_the_first() {
+        let dir = tempfile::tempdir().unwrap();
+        for (name, contrast) in [("a.jpg", 120), ("a_copy.jpg", 120), ("b.jpg", 60)] {
+            fs::write(dir.path().join(name), board(640, 480, contrast)).unwrap();
+        }
+        let mut photos = scan_folder(dir.path(), true).unwrap().photos;
+        for (p, ms) in photos.iter_mut().zip([0, 0, 500]) {
+            p.captured_ms = Some(ms);
+        }
+        crate::detect_exact_duplicates(&mut photos);
+        let report = detect_bursts(&mut photos, 2.0, 64);
+        assert_eq!(report.groups[0].photo_ids, [photos[0].id, photos[2].id]);
+        assert_eq!(report.groups[0].best_photo_id, photos[0].id);
+    }
 }

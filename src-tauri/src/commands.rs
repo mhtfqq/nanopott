@@ -9,7 +9,7 @@ use nanopott_core::{
     CopyActionRecord, CopyMethod, CullingState, DedupReport, FsCapabilityProbe, NanopottError,
     PackOptions, PackReport, PhotoEntry, ProgressUpdate, RestoreReport, ScanResult, SessionCatalog,
     SingleExtractReport, VerifyReport, copy_photo_to_output, detect_bursts_with_progress,
-    detect_exact_duplicates, estimate_archive_savings, export_batch_proxies,
+    detect_exact_duplicates_with_progress, estimate_archive_savings, export_batch_proxies,
     extract_next_to_archive, extract_single_entry, pack_archive_with_progress,
     probe_filesystem_capability, read_archive_manifest, restore_archive_with_progress, scan_folder,
     undo_copy_action, verify_archive_with_progress,
@@ -227,12 +227,15 @@ pub async fn scan_source_folder(
 
 #[tauri::command]
 pub async fn run_dedup(
+    app: AppHandle,
     state: State<'_, SharedState>,
 ) -> CommandResult<AnalysisResponse<DedupReport>> {
     let state = state.inner().clone();
+    let cancel = state.begin_operation();
     blocking(move || {
         let mut photos = state.session().photos.clone();
-        let report = detect_exact_duplicates(&mut photos);
+        let report =
+            detect_exact_duplicates_with_progress(&mut photos, &cancel, &progress_to(app))?;
         let analysed = by_id(photos);
         let updates = update_photos(&state, |p| {
             if let Some(new) = analysed.get(&p.id) {
@@ -274,6 +277,7 @@ pub async fn run_burst_detection(
             if let Some(new) = analysed.get(&p.id) {
                 p.dhash = new.dhash;
                 p.sharpness = new.sharpness;
+                p.scored_from_preview = new.scored_from_preview;
                 p.highlight_clip_pct = new.highlight_clip_pct;
                 p.shadow_clip_pct = new.shadow_clip_pct;
                 p.burst_group_id = new.burst_group_id;

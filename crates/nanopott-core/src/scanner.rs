@@ -20,6 +20,13 @@ fn stable_photo_id(photo: &PhotoEntry) -> u64 {
     (u64::from_le_bytes(head) & MAX_PHOTO_ID).max(1)
 }
 
+pub(crate) fn modified_ms(meta: &std::fs::Metadata) -> i64 {
+    meta.modified()
+        .ok()
+        .and_then(|t| t.duration_since(UNIX_EPOCH).ok())
+        .map_or(0, |d| d.as_millis() as i64)
+}
+
 /// Parallel high-speed folder scanner for tens of thousands of JPG/JPEG/HEIF photos.
 pub fn scan_folder(source_dir: &Path, recursive: bool) -> Result<ScanResult> {
     if !source_dir.is_dir() {
@@ -57,12 +64,7 @@ pub fn scan_folder(source_dir: &Path, recursive: bool) -> Result<ScanResult> {
             if size_bytes == 0 {
                 return None;
             }
-            let modified_ms = meta
-                .modified()
-                .ok()
-                .and_then(|t| t.duration_since(UNIX_EPOCH).ok())
-                .map(|d| d.as_millis() as i64)
-                .unwrap_or(0);
+            let modified_ms = modified_ms(&meta);
 
             let file_name = path
                 .file_name()
@@ -98,6 +100,7 @@ pub fn scan_folder(source_dir: &Path, recursive: bool) -> Result<ScanResult> {
                 blake3_hash: None,
                 dhash: None,
                 sharpness: None,
+                scored_from_preview: false,
                 highlight_clip_pct: None,
                 shadow_clip_pct: None,
                 burst_group_id: None,

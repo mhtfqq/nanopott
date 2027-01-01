@@ -1,12 +1,19 @@
-use crate::error::Result;
+use crate::error::{NanopottError, Result};
 use crate::model::{CullingState, DedupReport, DuplicateGroup, PhotoEntry};
+use crate::progress::{CancelToken, PhotoCounter, ProgressCallback, ProgressUpdate, noop_progress};
+use crate::scanner::modified_ms;
+use rayon::ThreadPoolBuilder;
 use rayon::prelude::*;
+use std::cell::RefCell;
 use std::collections::HashMap;
 use std::fs::File;
 use std::io::{Read, Seek, SeekFrom};
 use std::path::Path;
 use std::time::Instant;
 
+const READ_BYTES: usize = 1024 * 1024;
+/// Mostly waiting for the disk, so more threads than processor cores are useful.
+const MAX_READERS: usize = 16;
 const PARTIAL_WINDOW: usize = 65_536; // 64 KB head + 64 KB tail
 
 /// Computes a fast partial BLAKE3 fingerprint (size + first 64KB + last 64KB).
@@ -39,25 +46,50 @@ pub fn partial_blake3(path: &Path, file_size: u64) -> Result<String> {
 pub fn full_blake3(path: &Path) -> Result<String> {
     let mut file = File::open(path)?;
     let mut hasher = blake3::Hasher::new();
-    let mut buf = [0u8; 131_072];
-    loop {
-        let n = file.read(&mut buf)?;
-        if n == 0 {
-            break;
-        }
-        hasher.update(&buf[..n]);
+    // Reading in large pieces keeps a fast disk busy
+    thread_local! {
+        static BUFFER: RefCell<Vec<u8>> = const { RefCell::new(Vec::new()) };
     }
-    Ok(hasher.finalize().to_hex().to_string())
+    BUFFER.with_borrow_mut(|buf| {
+        buf.resize(READ_BYTES, 0);
+        loop {
+            let n = file.read(buf)?;
+            if n == 0 {
+                break;
+            }
+            hasher.update(&buf[..n]);
+        }
+        Ok(hasher.finalize().to_hex().to_string())
+    })
+}
+
+/// The hash found earlier, as long as the file still is what it was when the folder was read.
+fn known_hash(photo: &PhotoEntry) -> Option<&String> {
+    let hash = photo.blake3_hash.as_ref()?;
+    let meta = std::fs::metadata(&photo.path).ok()?;
+    (meta.len() == photo.size_bytes && modified_ms(&meta) == photo.modified_ms).then_some(hash)
+}
+
+/// See [`detect_exact_duplicates_with_progress`].
+pub fn detect_exact_duplicates(photos: &mut [PhotoEntry]) -> DedupReport {
+    detect_exact_duplicates_with_progress(photos, &CancelToken::new(), &noop_progress)
+        .expect("only a cancelled search fails")
 }
 
 /// 3-stage exact file deduplication optimized for 50,000+ photos:
 /// 1) Group by file size (zero disk reads)
 /// 2) Partial BLAKE3 (head + tail 64KB) in parallel
-/// 3) Full BLAKE3 only for partial collisions in parallel
+/// 3) Full BLAKE3 only for partial collisions in parallel, unless it is known already
 ///
 /// Updates `photos` in place with `blake3_hash`, `duplicate_group_id`, and `is_duplicate_secondary`.
-pub fn detect_exact_duplicates(photos: &mut [PhotoEntry]) -> DedupReport {
+pub fn detect_exact_duplicates_with_progress(
+    photos: &mut [PhotoEntry],
+    cancel: &CancelToken,
+    progress: ProgressCallback<'_>,
+) -> Result<DedupReport> {
     let started = Instant::now();
+    // How many files must be read completely is only known after the first two stages
+    progress(ProgressUpdate::new("dedup", 0, 0, "Comparing sizes"));
 
     // Reset previous duplicate annotations
     for p in photos.iter_mut() {
@@ -70,41 +102,64 @@ pub fn detect_exact_duplicates(photos: &mut [PhotoEntry]) -> DedupReport {
     for (idx, p) in photos.iter().enumerate() {
         by_size.entry(p.size_bytes).or_default().push(idx);
     }
-
-    let size_candidates: Vec<usize> = by_size
+    let mut same_size: Vec<usize> = by_size
         .into_values()
         .filter(|indices| indices.len() > 1)
         .flatten()
         .collect();
+    // Folder order, which usually is the order on the disk as well
+    same_size.sort_unstable();
+
+    let readers = std::thread::available_parallelism()
+        .map_or(4, |n| n.get() * 2)
+        .min(MAX_READERS);
+    let pool = ThreadPoolBuilder::new()
+        .num_threads(readers)
+        .build()
+        .map_err(|e| NanopottError::Io(std::io::Error::other(e)))?;
 
     // Stage 2: partial hashes in parallel
-    let partial_results: Vec<(usize, String)> = size_candidates
-        .par_iter()
-        .filter_map(|&idx| {
-            let p = &photos[idx];
-            partial_blake3(&p.path, p.size_bytes).ok().map(|h| (idx, h))
-        })
-        .collect();
-
-    let mut by_partial: HashMap<String, Vec<usize>> = HashMap::with_capacity(partial_results.len());
-    for (idx, h) in partial_results {
+    let partial: Vec<(usize, String)> = pool.install(|| {
+        same_size
+            .par_iter()
+            .filter(|_| !cancel.is_cancelled())
+            .filter_map(|&idx| {
+                let p = &photos[idx];
+                partial_blake3(&p.path, p.size_bytes).ok().map(|h| (idx, h))
+            })
+            .collect()
+    });
+    let mut by_partial: HashMap<String, Vec<usize>> = HashMap::with_capacity(partial.len());
+    for (idx, h) in partial {
         by_partial.entry(h).or_default().push(idx);
     }
-
-    let full_candidates: Vec<usize> = by_partial
+    let mut candidates: Vec<usize> = by_partial
         .into_values()
         .filter(|indices| indices.len() > 1)
         .flatten()
         .collect();
+    candidates.sort_unstable();
+    if cancel.is_cancelled() {
+        return Err(NanopottError::Cancelled);
+    }
 
     // Stage 3: exact full BLAKE3 hashes in parallel
-    let full_results: Vec<(usize, String)> = full_candidates
-        .par_iter()
-        .filter_map(|&idx| {
-            let p = &photos[idx];
-            full_blake3(&p.path).ok().map(|h| (idx, h))
-        })
-        .collect();
+    let counter = PhotoCounter::start("dedup", candidates.len(), progress);
+    let full_results: Vec<(usize, String)> = pool.install(|| {
+        candidates
+            .par_iter()
+            .filter(|_| !cancel.is_cancelled())
+            .filter_map(|&idx| {
+                let p = &photos[idx];
+                let hash = known_hash(p).cloned().or_else(|| full_blake3(&p.path).ok());
+                counter.one_done();
+                hash.map(|h| (idx, h))
+            })
+            .collect()
+    });
+    if cancel.is_cancelled() {
+        return Err(NanopottError::Cancelled);
+    }
 
     let mut by_full: HashMap<String, Vec<usize>> = HashMap::new();
     for (idx, hash) in full_results {
@@ -162,13 +217,13 @@ pub fn detect_exact_duplicates(photos: &mut [PhotoEntry]) -> DedupReport {
         });
     }
 
-    DedupReport {
+    Ok(DedupReport {
         total_scanned: photos.len(),
         groups,
         duplicate_file_count,
         total_wasted_bytes,
         elapsed_ms: started.elapsed().as_millis() as u64,
-    }
+    })
 }
 
 /// Marks the extra copies of every duplicate group as reject. When any of the identical files was
@@ -191,6 +246,27 @@ pub fn reject_duplicate_copies(photos: &mut [PhotoEntry]) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn known_hashes_are_used_again_until_the_file_changes() {
+        let dir = tempfile::tempdir().unwrap();
+        for name in ["A.jpg", "B.jpg"] {
+            std::fs::write(dir.path().join(name), b"same").unwrap();
+        }
+        let mut photos = crate::scan_folder(dir.path(), true).unwrap().photos;
+        assert_eq!(detect_exact_duplicates(&mut photos).duplicate_file_count, 1);
+
+        // A wrong hash shows that the file is not read a second time
+        photos[0].blake3_hash = Some("remembered".into());
+        assert_eq!(detect_exact_duplicates(&mut photos).duplicate_file_count, 0);
+        photos[0].modified_ms -= 5000;
+        assert_eq!(detect_exact_duplicates(&mut photos).duplicate_file_count, 1);
+
+        let cancel = CancelToken::new();
+        cancel.cancel();
+        let stopped = detect_exact_duplicates_with_progress(&mut photos, &cancel, &noop_progress);
+        assert!(matches!(stopped, Err(NanopottError::Cancelled)));
+    }
 
     #[test]
     fn rejecting_copies_keeps_one_file_of_a_chosen_photo() {

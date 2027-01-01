@@ -37,6 +37,7 @@ import { FilmstripGrid } from "./components/FilmstripGrid";
 import { HelpDialog } from "./components/HelpDialog";
 import { LoupeViewer } from "./components/LoupeViewer";
 import { ProgressBanner } from "./components/ProgressBanner";
+import { SearchDialog, type SearchRun, type SearchStep } from "./components/SearchDialog";
 import { SettingsModal } from "./components/SettingsModal";
 import { SmallCopiesDialog, type SmallCopiesRun } from "./components/SmallCopiesDialog";
 import { StatusFooter } from "./components/StatusFooter";
@@ -119,6 +120,8 @@ export default function App({ archiveToOpen }: { archiveToOpen: string | null })
   const [lastPackReport, setLastPackReport] = useState<PackReport | null>(null);
   const [smallDir, setSmallDir] = useState<string | null>(null);
   const [smallRun, setSmallRun] = useState<SmallCopiesRun | null>(null);
+  const [searchRun, setSearchRun] = useState<SearchRun | null>(null);
+  const searchStopped = useRef(false);
 
   const [openArchive, setOpenArchive] = useState<OpenArchive | null>(null);
 
@@ -204,6 +207,7 @@ export default function App({ archiveToOpen }: { archiveToOpen: string | null })
   }, [photos, packOptions]);
 
   const closeSmallRun = useCallback(() => setSmallRun(null), []);
+  const closeSearchRun = useCallback(() => setSearchRun(null), []);
   const smallCounts = useMemo(() => {
     const unique = photos.filter((p) => !p.is_duplicate_secondary);
     return {
@@ -521,21 +525,53 @@ export default function App({ archiveToOpen }: { archiveToOpen: string | null })
     return () => window.removeEventListener("keydown", onKeyDown);
   });
 
-  const handleFindDuplicates = () =>
-    runTask(text().tasks.duplicates, async () => {
-      const { report, updates } = await runDedup();
+  /** Runs in its own dialog, which also shows what was found. */
+  const handleSearch = async (kind: SearchStep) => {
+    const steps: SearchStep[] = kind === "similar" ? ["duplicates", "similar"] : ["duplicates"];
+    const run = { kind, steps, photoCount: photos.length };
+    const startStep = (step: SearchStep) => {
+      setProgress(null);
+      setSearchRun({ ...run, result: { kind: "running", step } });
+    };
+    searchStopped.current = false;
+    setIsBusy(true);
+    startStep("duplicates");
+    try {
+      const duplicates = await runDedup();
       setDuplicatesScanned(true);
-      applyDeltas(updates);
-      pushToast("info", text().toast.foundDuplicates(report.duplicate_file_count));
-    });
+      applyDeltas(duplicates.updates);
 
-  const handleFindBursts = () =>
-    runTask(text().tasks.bursts, async () => {
-      const { report, updates } = await runBurstDetection();
-      setBurstsScanned(true);
-      applyDeltas(updates);
-      pushToast("info", text().toast.foundBursts(report.groups.length));
-    });
+      let groups = 0;
+      let grouped = 0;
+      if (kind === "similar") {
+        // Stop may be pressed just when the first step ends
+        if (searchStopped.current) throw new Error("cancelled");
+        startStep("similar");
+        const similar = await runBurstDetection();
+        setBurstsScanned(true);
+        applyDeltas(similar.updates);
+        groups = similar.report.groups.length;
+        grouped = similar.report.total_burst_photos;
+      }
+      setSearchRun({
+        ...run,
+        result: {
+          kind: "done",
+          extraCopies: duplicates.report.duplicate_file_count,
+          wastedBytes: duplicates.report.total_wasted_bytes,
+          groups,
+          grouped,
+        },
+      });
+    } catch (e) {
+      const message = errorText(e);
+      const stopped = /cancell?ed/i.test(message);
+      setSearchRun({ ...run, result: stopped ? { kind: "stopped" } : { kind: "failed", message } });
+    } finally {
+      setIsBusy(false);
+      setProgress(null);
+    }
+  };
 
   const handleKeepAllBest = () =>
     runTask(text().tasks.marks, async () => {
@@ -696,7 +732,7 @@ export default function App({ archiveToOpen }: { archiveToOpen: string | null })
       />
 
       <ProgressBanner
-        progress={smallRun ? null : progress}
+        progress={smallRun || searchRun ? null : progress}
         onCancel={() => {
           void cancelActiveOperation();
           pushToast("info", text().toast.stopping);
@@ -771,7 +807,7 @@ export default function App({ archiveToOpen }: { archiveToOpen: string | null })
               groups={similarGroups}
               scanned={burstsScanned}
               isBusy={isBusy}
-              onFind={() => void handleFindBursts()}
+              onFind={() => void handleSearch("similar")}
               onKeepAllBest={() => void handleKeepAllBest()}
               onKeepBest={(groupId, copyBest) => void handleCullSingleBurst(groupId, copyBest)}
               onShowPhoto={handleInspectFromPanel}
@@ -785,7 +821,7 @@ export default function App({ archiveToOpen }: { archiveToOpen: string | null })
               groups={identicalGroups}
               scanned={duplicatesScanned}
               isBusy={isBusy}
-              onFind={() => void handleFindDuplicates()}
+              onFind={() => void handleSearch("duplicates")}
               onRejectExtras={() => void handleRejectExtras()}
               onShowPhoto={handleInspectFromPanel}
             />
@@ -815,6 +851,18 @@ export default function App({ archiveToOpen }: { archiveToOpen: string | null })
             />
           )}
         </main>
+      )}
+
+      {searchRun && (
+        <SearchDialog
+          run={searchRun}
+          progress={progress}
+          onStop={() => {
+            searchStopped.current = true;
+            void cancelActiveOperation();
+          }}
+          onClose={closeSearchRun}
+        />
       )}
 
       {smallRun && (

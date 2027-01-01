@@ -21,6 +21,8 @@ pub struct CatalogRecord {
     pub blake3_hash: Option<String>,
     pub dhash: Option<u64>,
     pub sharpness: Option<f32>,
+    #[serde(default)]
+    pub scored_from_preview: bool,
     pub highlight_clip_pct: Option<f32>,
     pub shadow_clip_pct: Option<f32>,
     pub burst_group_id: Option<u32>,
@@ -63,6 +65,7 @@ impl SessionCatalog {
                 blake3_hash: p.blake3_hash.clone(),
                 dhash: p.dhash,
                 sharpness: p.sharpness,
+                scored_from_preview: p.scored_from_preview,
                 highlight_clip_pct: p.highlight_clip_pct,
                 shadow_clip_pct: p.shadow_clip_pct,
                 burst_group_id: p.burst_group_id,
@@ -141,6 +144,7 @@ impl SessionCatalog {
                 if self.version >= CATALOG_VERSION {
                     p.dhash = rec.dhash;
                     p.sharpness = rec.sharpness;
+                    p.scored_from_preview = rec.scored_from_preview;
                     p.highlight_clip_pct = rec.highlight_clip_pct;
                     p.shadow_clip_pct = rec.shadow_clip_pct;
                 }
