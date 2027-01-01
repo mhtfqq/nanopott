@@ -64,7 +64,9 @@ The search first sets identical files aside, then compares the rest. You can sto
 | :-: | :-: |
 | ![Progress of the search](images/search-running.webp) | ![Result: 4 groups of similar shots](images/search-done.webp) |
 
-The sharpest photo of each group has a crown. Photos that cannot be read completely are never put in a group.
+The sharpest photo of each group has a crown. If every photo of a group shows a face, the largest face decides. Otherwise it is the middle of the photo. The bar under each photo says which one was used. Faces are found on your computer, without internet.
+
+NanoPott does not judge expressions, smiles or closed eyes, so look at the group before you decide. Photos that cannot be read completely are never put in a group.
 
 ![Groups of similar shots with a sharpness bar under each photo](images/similar.webp)
 

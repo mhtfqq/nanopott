@@ -558,3 +558,49 @@ fn proxies_of_photos_that_differ_only_by_extension_are_all_kept() {
     assert!(out.join("A.jpg.proxy.jpg").exists());
     assert!(out.join("A.jpeg.proxy.jpg").exists());
 }
+
+#[test]
+fn scores_of_an_older_version_are_measured_again_but_marks_stay() {
+    let dir = tempdir().unwrap();
+    let src = dir.path().join("shoot");
+    fs::create_dir_all(src.join("sub")).unwrap();
+    for (name, seed) in [("a.jpg", 1), ("b.jpg", 2), ("sub/c.jpg", 3)] {
+        fs::write(src.join(name), make_synthetic_jpeg(320, 240, seed, true)).unwrap();
+    }
+    let mut scan = scan_folder(&src, true).unwrap();
+    for p in &mut scan.photos {
+        p.captured_ms = Some(1000);
+    }
+    assert_eq!(detect_bursts(&mut scan.photos, 5.0, 64).groups.len(), 1);
+    for p in &mut scan.photos {
+        p.culling = CullingState::Keeper;
+        p.face_sharpness = Some(7.0);
+        p.judged_by_face = true;
+    }
+    let current = SessionCatalog::from_photos(&src, &scan.photos);
+    let old = SessionCatalog {
+        version: 2,
+        ..current.clone()
+    };
+
+    let mut again = scan_folder(&src, true).unwrap().photos;
+    assert_eq!(current.apply_to_photos(&mut again), 3);
+    assert!(again.iter().all(|p| p.compared_sharpness() == Some(7.0)));
+
+    let mut again = scan_folder(&src, true).unwrap().photos;
+    assert_eq!(old.apply_to_photos(&mut again), 3);
+    for p in &again {
+        assert_eq!(p.culling, CullingState::Keeper);
+        assert_eq!((p.sharpness, p.face_sharpness, p.dhash), (None, None, None));
+        assert!(p.burst_group_id.is_none() && !p.is_burst_best && !p.judged_by_face);
+    }
+
+    // Records of the subfolder are saved again with the new version number
+    let top = scan_folder(&src, false).unwrap();
+    let kept = old.records_out_of_sight(&top, false);
+    assert_eq!(kept.len(), 1);
+    assert_eq!(kept[0].culling, CullingState::Keeper);
+    assert_eq!((kept[0].sharpness, kept[0].face_sharpness), (None, None));
+    let kept = current.records_out_of_sight(&top, false);
+    assert_eq!(kept[0].face_sharpness, Some(7.0));
+}

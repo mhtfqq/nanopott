@@ -18,6 +18,7 @@ export function testPhoto(id: number, changes: Partial<PhotoEntry> = {}): PhotoE
     aperture: null,
     focal_length: null,
     sharpness: null,
+    judged_by_face: false,
     highlight_clip_pct: null,
     burst_group_id: null,
     is_burst_best: false,

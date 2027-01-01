@@ -1,4 +1,5 @@
 import { useEffect, useState, type ReactNode } from "react";
+import faceModelLicense from "../../crates/nanopott-core/models/face_detection_yunet.LICENSE?raw";
 import { appVersion, latestVersion, openDownloadPage } from "../api";
 import { useText } from "../i18n";
 import { errorText, isNewer } from "../utils";
@@ -70,6 +71,11 @@ export function AppCare({ onClearCookies }: { onClearCookies: () => Promise<void
           {t.cookiesClear}
         </Button>
       </Item>
+      <details className="text-xs text-zinc-400">
+        <summary className="cursor-pointer text-zinc-300 hover:text-white">{t.faceModel}</summary>
+        <p className="mt-2">{t.faceModelText}</p>
+        <pre className="mt-2 whitespace-pre-wrap font-sans">{faceModelLicense}</pre>
+      </details>
     </div>
   );
 }

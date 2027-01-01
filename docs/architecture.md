@@ -2,7 +2,7 @@
 
 [← Back to the README](../README.md)
 
-NanoPott is one Rust engine with two front ends: a desktop app and a command-line tool.
+NanoPott is one Rust engine with two front ends: a desktop app and a command-line tool. `nanopott-trial` is not part of either: it measures [small face and eye models](face-models.md).
 
 ```mermaid
 flowchart LR
@@ -21,6 +21,7 @@ flowchart LR
 | `decoder`, `heif`, `mpf` | Decode pictures. HEIC goes through the operating system |
 | `dedup` | Find identical files |
 | `burst` | Group similar shots and score their sharpness |
+| `faces`, `network` | Find faces with the [YuNet model](face-models.md), offline |
 | `reflink_copy` | Copy with the cheapest method the drive allows, and undo |
 | `proxy` | Small copies, previews and thumbnails |
 | `archive/` | Write, check and restore `.npot` files |
@@ -35,7 +36,7 @@ flowchart LR
   A["Folder"] --> B["Scan<br/>read camera data"]
   B --> C["Identical files<br/>size, then partial hash,<br/>then full BLAKE3"]
   C --> D["Similar shots<br/>time and appearance"]
-  D --> E["Sharpness<br/>best of each group"]
+  D --> E["Sharpness of the faces,<br/>or of the middle<br/>best of each group"]
   E --> F["You decide"]
   F --> G["Copy"]
   F --> H["Archive"]
@@ -57,6 +58,7 @@ flowchart LR
 - New files get a unique temporary name next to the target and are renamed when complete. A failure or a stop leaves nothing behind.
 - Names of existing files are never reused, except when the user chose to replace files in the copy folder.
 - Starting a folder over clears the saved marks on disk first and the open session afterwards, so a failed save loses nothing.
+- Photos of a group are only compared by scores that were measured in the same way: same picture source, and all by their faces or none.
 - A photo that cannot be decoded completely is never scored, so it cannot win or lose against others.
 
 ### Memory

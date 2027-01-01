@@ -67,6 +67,8 @@ pub async fn run_burst_detection(
             if let Some(new) = analysed.get(&p.id) {
                 p.dhash = new.dhash;
                 p.sharpness = new.sharpness;
+                p.face_sharpness = new.face_sharpness;
+                p.judged_by_face = new.judged_by_face;
                 p.scored_from_preview = new.scored_from_preview;
                 p.highlight_clip_pct = new.highlight_clip_pct;
                 p.shadow_clip_pct = new.shadow_clip_pct;

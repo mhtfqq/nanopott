@@ -3,6 +3,7 @@ resolver = "2"
 members = [
     "crates/nanopott-core",
     "crates/nanopott-cli",
+    "crates/nanopott-trial",
     "src-tauri",
 ]
 
@@ -31,10 +32,22 @@ zstd = "0.13"
 zune-jpeg = "0.5"
 
 # Picture and compression code is many times slower without this, which made the tests slow
+# The model library is large and not the slow part: its fast loops are in tract-linalg
+[profile.release.package]
+tract-core = { opt-level = "z" }
+tract-data = { opt-level = "z" }
+tract-hir = { opt-level = "z" }
+tract-nnef = { opt-level = "z" }
+tract-onnx = { opt-level = "z" }
+tract-onnx-opl = { opt-level = "z" }
+tract-extra = { opt-level = "z" }
+
 [profile.dev.package]
 blake3 = { opt-level = 3 }
 fast_image_resize = { opt-level = 3 }
 image = { opt-level = 3 }
 jpeg-encoder = { opt-level = 3 }
 lepton_jpeg = { opt-level = 3 }
+tract-core = { opt-level = 3 }
+tract-linalg = { opt-level = 3 }
 zune-jpeg = { opt-level = 3 }

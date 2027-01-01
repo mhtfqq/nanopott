@@ -5,13 +5,17 @@ pub mod codec;
 pub mod config;
 pub mod decoder;
 pub mod dedup;
+#[cfg(test)]
+mod drawn_face;
 pub mod error;
 pub mod exif_meta;
+pub mod faces;
 mod files;
 mod heif;
 mod memory;
 pub mod model;
 mod mpf;
+pub mod network;
 pub mod progress;
 pub mod proxy;
 pub mod reflink_copy;
@@ -41,6 +45,7 @@ pub use model::{
     ArchiveSavingsEstimate, BurstGroup, BurstReport, CopyMethod, CullingState, DedupReport,
     DuplicateGroup, PhotoEntry, PhotoFormat, ScanResult,
 };
+pub use mpf::large_preview;
 pub use progress::{CancelToken, ProgressCallback, ProgressUpdate, noop_progress};
 pub use proxy::{
     BatchProxyReport, PreviewSize, ProxyCache, encode_proxy_jpeg, export_batch_proxies,

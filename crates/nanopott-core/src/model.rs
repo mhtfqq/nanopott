@@ -59,7 +59,14 @@ pub struct PhotoEntry {
     pub focal_length: Option<String>,
     pub blake3_hash: Option<String>,
     pub dhash: Option<u64>,
+    /// Of the middle of the photo
     pub sharpness: Option<f32>,
+    /// Of the largest face. `None` when the photo has a `sharpness`: no face was found
+    #[serde(default)]
+    pub face_sharpness: Option<f32>,
+    /// The photos of its group were compared by their faces, because every one of them has one
+    #[serde(default)]
+    pub judged_by_face: bool,
     /// Scores of the camera preview are lower than those of the photo itself, so the two kinds
     /// must never be compared with each other.
     #[serde(default)]
@@ -74,6 +81,17 @@ pub struct PhotoEntry {
     pub copied_to_output: bool,
     pub copied_dest_path: Option<PathBuf>,
     pub copied_method: Option<CopyMethod>,
+}
+
+impl PhotoEntry {
+    /// The sharpness that decided about the best photo of the group.
+    pub fn compared_sharpness(&self) -> Option<f32> {
+        if self.judged_by_face {
+            self.face_sharpness
+        } else {
+            self.sharpness
+        }
+    }
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]

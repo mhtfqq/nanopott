@@ -1,10 +1,12 @@
 use crate::decoder::{Damage, apply_exif_orientation, decode_photo_resized, resize_longest_edge};
 use crate::error::{NanopottError, Result};
+use crate::faces::{Face, main_face};
 use crate::model::{BurstGroup, BurstReport, CullingState, PhotoEntry, PhotoFormat};
 use crate::mpf;
 use crate::progress::{CancelToken, PhotoCounter, ProgressCallback, ProgressUpdate, noop_progress};
 use image::{DynamicImage, GrayImage};
 use rayon::prelude::*;
+use std::ops::Range;
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::time::Instant;
 
@@ -15,6 +17,7 @@ const SCORING_DIMENSION: u32 = 1024;
 struct FrameScore {
     dhash: u64,
     sharpness: f32,
+    face_sharpness: Option<f32>,
     highlight_clip_pct: f32,
     shadow_clip_pct: f32,
 }
@@ -26,6 +29,7 @@ impl FrameScore {
         Self {
             dhash: dhash(&gray),
             sharpness: sharpness(&gray),
+            face_sharpness: main_face(img).and_then(|face| sharpness_of_face(&gray, &face)),
             highlight_clip_pct,
             shadow_clip_pct,
         }
@@ -37,6 +41,8 @@ impl FrameScore {
         Some(Self {
             dhash: photo.dhash?,
             sharpness: photo.sharpness?,
+            // Every photo with a sharpness was searched for faces
+            face_sharpness: photo.face_sharpness,
             highlight_clip_pct: photo.highlight_clip_pct?,
             shadow_clip_pct: photo.shadow_clip_pct?,
         })
@@ -150,7 +156,7 @@ fn dhash(gray: &GrayImage) -> u64 {
     hash
 }
 
-/// Computes a resolution-normalized focus/sharpness score using center-weighted Laplacian variance.
+/// How sharp the middle 60% of the picture is.
 fn sharpness(gray: &GrayImage) -> f32 {
     let (w, h) = gray.dimensions();
     if w < 4 || h < 4 {
@@ -161,12 +167,31 @@ fn sharpness(gray: &GrayImage) -> f32 {
     let x1 = (w - w / 5).min(w - 1);
     let y0 = (h / 5).max(1);
     let y1 = (h - h / 5).min(h - 1);
+    laplacian_variance(gray, x0..x1, y0..y1)
+}
 
-    let width = w as usize;
-    let columns = x0 as usize..x1 as usize;
-    let count = u64::from(y1.saturating_sub(y0)) * columns.len() as u64;
+/// How sharp the part of a face is that lies inside the picture. `None` when that is too little.
+fn sharpness_of_face(gray: &GrayImage, face: &Face) -> Option<f32> {
+    const MIN_EDGE: usize = 12;
+    let range = |start: f32, length: f32, size: u32| {
+        let last = size.saturating_sub(1);
+        // Converting a negative number gives zero
+        (start as u32).clamp(1, last.max(1))..((start + length) as u32).min(last)
+    };
+    let columns = range(face.x, face.width, gray.width());
+    let rows = range(face.y, face.height, gray.height());
+    (columns.len() >= MIN_EDGE && rows.len() >= MIN_EDGE)
+        .then(|| laplacian_variance(gray, columns, rows))
+}
+
+/// Edges become weaker when a picture is out of focus or shaken, and this number smaller. The
+/// ranges must leave out the outermost pixels.
+fn laplacian_variance(gray: &GrayImage, columns: Range<u32>, rows: Range<u32>) -> f32 {
+    let width = gray.width() as usize;
+    let count = rows.len() as u64 * columns.len() as u64;
+    let columns = columns.start as usize..columns.end as usize;
     let (mut sum, mut sum_sq) = (0i64, 0i64);
-    for y in y0 as usize..y1 as usize {
+    for y in rows.start as usize..rows.end as usize {
         let row = |y: usize| &gray.as_raw()[y * width..(y + 1) * width];
         let (above, line, below) = (row(y - 1), row(y), row(y + 1));
         // 32 bits are enough for one row and let the compiler use SIMD
@@ -253,6 +278,7 @@ pub fn detect_bursts_with_progress(
     for p in photos.iter_mut() {
         p.burst_group_id = None;
         p.is_burst_best = false;
+        p.judged_by_face = false;
     }
 
     // Only photos taken right before or after another one are decoded at all. Extra copies of the
@@ -290,6 +316,7 @@ pub fn detect_bursts_with_progress(
         let p = &mut photos[i];
         p.dhash = Some(score.dhash);
         p.sharpness = Some(score.sharpness);
+        p.face_sharpness = score.face_sharpness;
         p.highlight_clip_pct = Some(score.highlight_clip_pct);
         p.shadow_clip_pct = Some(score.shadow_clip_pct);
         p.scored_from_preview = source == Source::Preview;
@@ -349,12 +376,18 @@ pub fn detect_bursts_with_progress(
     for (idx, cluster) in raw_clusters.into_iter().enumerate() {
         let group_id = (idx + 1) as u32;
 
+        // A face and the middle of a photo cannot be compared: all photos or none by their faces
+        let by_face = cluster.iter().all(|&i| photos[i].face_sharpness.is_some());
+        for &i in &cluster {
+            photos[i].judged_by_face = by_face;
+        }
+
         // Rank best frame by sharpness with gentle penalty if heavily highlight-blown (>18%)
         let best_idx = *cluster
             .iter()
             .max_by(|&&a, &&b| {
                 let score = |p: &PhotoEntry| {
-                    let s = p.sharpness.unwrap_or(0.0);
+                    let s = p.compared_sharpness().unwrap_or(0.0);
                     let blown = p.highlight_clip_pct.unwrap_or(0.0);
                     if blown > 18.0 { s * 0.85 } else { s }
                 };
@@ -418,6 +451,7 @@ pub fn detect_bursts_with_progress(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::drawn_face::drawn_face;
     use crate::encode_proxy_jpeg;
     use crate::mpf::tests::with_preview;
     use crate::scanner::scan_folder;
@@ -482,5 +516,84 @@ mod tests {
         let report = detect_bursts(&mut photos, 2.0, 64);
         assert_eq!(report.groups[0].photo_ids, [photos[0].id, photos[2].id]);
         assert_eq!(report.groups[0].best_photo_id, photos[0].id);
+    }
+
+    /// A face near the left edge, and a pattern in the middle with the given contrast.
+    fn portrait(blurred_face: bool, contrast: u8) -> Vec<u8> {
+        let mut img = drawn_face(1024, 768, 130.0, 380.0, 100.0);
+        if blurred_face {
+            img = image::imageops::fast_blur(&img, 3.0);
+        }
+        for (x, y, px) in img.enumerate_pixels_mut() {
+            if x >= 300 {
+                *px = Rgb([100 + ((x / 16 + y / 16) % 2) as u8 * contrast; 3]);
+            }
+        }
+        encode_proxy_jpeg(&DynamicImage::ImageRgb8(img), 92).unwrap()
+    }
+
+    fn search(files: &[(&str, Vec<u8>)]) -> Vec<PhotoEntry> {
+        let dir = tempfile::tempdir().unwrap();
+        for (name, bytes) in files {
+            fs::write(dir.path().join(name), bytes).unwrap();
+        }
+        let mut photos = scan_folder(dir.path(), true).unwrap().photos;
+        photos.iter_mut().for_each(|p| p.captured_ms = Some(1000));
+        let report = detect_bursts(&mut photos, 2.0, 64);
+        assert_eq!(report.groups.len(), 1);
+        photos.sort_by(|a, b| a.file_name.cmp(&b.file_name));
+        photos
+    }
+
+    #[test]
+    fn a_blurred_face_loses_even_when_the_background_is_sharper() {
+        let photos = search(&[
+            ("blurred.jpg", portrait(true, 120)),
+            ("sharp.jpg", portrait(false, 60)),
+        ]);
+        let [blurred, sharp] = &photos[..] else {
+            panic!()
+        };
+        // The middle of the photo alone would choose the wrong one
+        assert!(blurred.sharpness > sharp.sharpness);
+        assert!(blurred.face_sharpness < sharp.face_sharpness);
+        assert!(sharp.judged_by_face && sharp.is_burst_best && !blurred.is_burst_best);
+        assert_eq!(sharp.compared_sharpness(), sharp.face_sharpness);
+    }
+
+    #[test]
+    fn a_series_is_judged_by_faces_only_when_every_photo_has_one() {
+        let photos = search(&[
+            ("blurred.jpg", portrait(true, 90)),
+            ("no_face.jpg", board(1024, 768, 120)),
+            ("sharp.jpg", portrait(false, 60)),
+        ]);
+        let [blurred, no_face, sharp] = &photos[..] else {
+            panic!()
+        };
+        assert!(blurred.face_sharpness.is_some() && sharp.face_sharpness.is_some());
+        assert_eq!(no_face.face_sharpness, None);
+        assert!(no_face.is_burst_best);
+        assert!(photos.iter().all(|p| !p.judged_by_face));
+        assert!(photos.iter().all(|p| p.compared_sharpness() == p.sharpness));
+    }
+
+    #[test]
+    fn only_the_part_of_a_face_inside_the_picture_is_measured() {
+        let gray = image::load_from_memory(&board(400, 300, 100))
+            .unwrap()
+            .to_luma8();
+        let face = |x: f32, width: f32| Face {
+            x,
+            y: -50.0,
+            width,
+            height: 500.0,
+            eyes: [[0.0; 2]; 2],
+            score: 1.0,
+        };
+        assert!(sharpness_of_face(&gray, &face(-80.0, 200.0)).unwrap() > 0.0);
+        assert!(sharpness_of_face(&gray, &face(350.0, 200.0)).unwrap() > 0.0);
+        assert_eq!(sharpness_of_face(&gray, &face(395.0, 200.0)), None);
+        assert_eq!(sharpness_of_face(&gray, &face(-300.0, 200.0)), None);
     }
 }

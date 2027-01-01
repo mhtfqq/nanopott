@@ -29,7 +29,7 @@ struct Head {
 
 /// The smallest stored preview with at least `min_edge` pixels on its longest side, not rotated
 /// yet. `None` whenever anything looks odd: the caller then decodes the photo itself.
-pub(crate) fn large_preview(path: &Path, min_edge: u32) -> Option<DynamicImage> {
+pub fn large_preview(path: &Path, min_edge: u32) -> Option<DynamicImage> {
     let mut file = File::open(path).ok()?;
     let mut head = Vec::with_capacity(HEAD_BYTES as usize);
     file.by_ref().take(HEAD_BYTES).read_to_end(&mut head).ok()?;

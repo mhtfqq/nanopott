@@ -9,8 +9,9 @@ use std::fs;
 use std::io::ErrorKind;
 use std::path::{Path, PathBuf};
 
-/// Version 2 scores focus on 1024 px pixels; version 1 scores came from tiny thumbnails.
-const CATALOG_VERSION: u32 = 2;
+/// Scores of an older version are not used, and neither are the groups, whose best photo was chosen
+/// with them. Version 1 scored tiny thumbnails, version 2 did not look for faces.
+const CATALOG_VERSION: u32 = 3;
 
 /// Per-photo persisted state keyed by `(rel_path, size_bytes, modified_ms)` so reopening
 /// a 50,000-photo folder restores all culling decisions, BLAKE3 hashes, dHash, sharpness,
@@ -23,6 +24,10 @@ pub struct CatalogRecord {
     pub blake3_hash: Option<String>,
     pub dhash: Option<u64>,
     pub sharpness: Option<f32>,
+    #[serde(default)]
+    pub face_sharpness: Option<f32>,
+    #[serde(default)]
+    pub judged_by_face: bool,
     #[serde(default)]
     pub scored_from_preview: bool,
     pub highlight_clip_pct: Option<f32>,
@@ -67,6 +72,8 @@ impl SessionCatalog {
                 blake3_hash: p.blake3_hash.clone(),
                 dhash: p.dhash,
                 sharpness: p.sharpness,
+                face_sharpness: p.face_sharpness,
+                judged_by_face: p.judged_by_face,
                 scored_from_preview: p.scored_from_preview,
                 highlight_clip_pct: p.highlight_clip_pct,
                 shadow_clip_pct: p.shadow_clip_pct,
@@ -133,13 +140,21 @@ impl SessionCatalog {
         let may_exist = |r: &CatalogRecord| {
             !scan.skipped.is_empty() || (!recursive && r.rel_path.contains('/'))
         };
+        // They are saved again as records of this version
+        let current = self.version >= CATALOG_VERSION;
         self.records
             .into_iter()
             .filter(|r| may_exist(r) && !found.contains(r.rel_path.as_str()))
             .map(|r| CatalogRecord {
+                dhash: r.dhash.filter(|_| current),
+                sharpness: r.sharpness.filter(|_| current),
+                face_sharpness: r.face_sharpness.filter(|_| current),
+                highlight_clip_pct: r.highlight_clip_pct.filter(|_| current),
+                shadow_clip_pct: r.shadow_clip_pct.filter(|_| current),
                 // The next search numbers its groups from one again
                 burst_group_id: None,
                 is_burst_best: false,
+                judged_by_face: false,
                 duplicate_group_id: None,
                 is_duplicate_secondary: false,
                 ..r
@@ -166,14 +181,13 @@ impl SessionCatalog {
                 if self.version >= CATALOG_VERSION {
                     p.dhash = rec.dhash;
                     p.sharpness = rec.sharpness;
+                    p.face_sharpness = rec.face_sharpness;
                     p.scored_from_preview = rec.scored_from_preview;
                     p.highlight_clip_pct = rec.highlight_clip_pct;
                     p.shadow_clip_pct = rec.shadow_clip_pct;
-                }
-                // Groups used to include photos that could not be decoded
-                if rec.sharpness.is_some() || self.version < CATALOG_VERSION {
                     p.burst_group_id = rec.burst_group_id;
                     p.is_burst_best = rec.is_burst_best;
+                    p.judged_by_face = rec.judged_by_face;
                 }
                 p.duplicate_group_id = rec.duplicate_group_id;
                 p.is_duplicate_secondary = rec.is_duplicate_secondary;
@@ -235,6 +249,7 @@ fn drop_incomplete_groups(photos: &mut [PhotoEntry]) {
         if p.burst_group_id.is_some_and(|id| !complete(&bursts, id)) {
             p.burst_group_id = None;
             p.is_burst_best = false;
+            p.judged_by_face = false;
         }
     }
 }

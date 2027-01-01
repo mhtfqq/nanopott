@@ -152,6 +152,8 @@ pub fn scan_folder_again(
                     blake3_hash: None,
                     dhash: None,
                     sharpness: None,
+                    face_sharpness: None,
+                    judged_by_face: false,
                     scored_from_preview: false,
                     highlight_clip_pct: None,
                     shadow_clip_pct: None,
