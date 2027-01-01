@@ -2,8 +2,13 @@ import { CheckCircle, CopySimple, MagnifyingGlass } from "@phosphor-icons/react"
 import { photoImageUrl } from "../api";
 import type { PhotoGroup } from "../groups";
 import { useText } from "../i18n";
+import type { PhotoEntry } from "../types";
 import { formatBytes } from "../utils";
 import { Button, EmptyState, PageHeader } from "./ui";
+import { VirtualRows, type VirtualRow } from "./VirtualRows";
+
+/** These fit next to the picture; longer lists go on below it. */
+const FILES_BESIDE_PICTURE = 2;
 
 interface DuplicatesPanelProps {
   groups: PhotoGroup[];
@@ -47,25 +52,35 @@ export function DuplicatesPanel({
   const extras = groups.reduce((sum, g) => sum + g.photos.length - 1, 0);
   const wasted = groups.reduce((sum, g) => sum + (g.photos.length - 1) * g.best.size_bytes, 0);
 
-  return (
-    <div className="flex-1 min-h-0 flex flex-col">
-      <PageHeader title={t.title} text={t.text}>
-        <span className="text-sm text-zinc-300 mr-1">
-          {t.summary(extras, formatBytes(wasted))}
-        </span>
-        <Button icon={MagnifyingGlass} disabled={isBusy} onClick={onFind}>
-          {t.findAgain}
-        </Button>
-        <Button tone="primary" disabled={isBusy} onClick={onRejectExtras}>
-          {t.rejectAll}
-        </Button>
-      </PageHeader>
+  const file = (photo: PhotoEntry, first: boolean) => (
+    <div key={photo.id} className="py-1.5 flex items-center gap-3 text-sm">
+      <button
+        type="button"
+        onClick={() => onShowPhoto(photo.id)}
+        className="cursor-pointer flex-1 min-w-0 truncate text-left text-zinc-200 hover:text-amber-300"
+      >
+        {photo.rel_path}
+      </button>
+      <PhotoMark culling={photo.culling} />
+      <span className={`text-xs shrink-0 ${first ? "text-emerald-300" : "text-orange-300"}`}>
+        {first ? t.first : t.extra}
+      </span>
+    </div>
+  );
 
-      <div className="flex-1 min-h-0 overflow-y-auto p-5 space-y-3">
-        {groups.map(({ id, best, photos }) => (
-          <section
-            key={id}
-            className="rounded-xl border border-[#27272A] bg-[#111114] p-4 flex gap-4"
+  // Every group is one card: the picture with the first files, then one row for each other file
+  const rows = groups.flatMap(({ id, best, photos }): VirtualRow[] => {
+    const below = photos.slice(FILES_BESIDE_PICTURE);
+    const end = (last: boolean) => (last ? "border-b rounded-b-xl pb-4" : "");
+    const top = {
+      key: `${id}`,
+      height: below.length ? 113 : 142,
+      render: () => (
+        <div className={below.length ? "" : "pb-3"}>
+          <div
+            className={`px-4 pt-4 border-x border-t rounded-t-xl border-[#27272A] bg-[#111114] flex gap-4 ${end(
+              below.length === 0,
+            )}`}
           >
             <button
               type="button"
@@ -80,37 +95,54 @@ export function DuplicatesPanel({
               />
             </button>
             <div className="flex-1 min-w-0">
-              <h2 className="text-sm font-medium text-zinc-100">
+              <h2 className="text-sm font-medium text-zinc-100 mb-2">
                 {t.same(photos.length)}
                 <span className="text-zinc-400 font-normal ml-2">
                   {t.each(formatBytes(best.size_bytes))}
                 </span>
               </h2>
-              <ul className="mt-2 divide-y divide-[#222228]">
-                {photos.map((photo) => (
-                  <li key={photo.id} className="py-1.5 flex items-center gap-3 text-sm">
-                    <button
-                      type="button"
-                      onClick={() => onShowPhoto(photo.id)}
-                      className="cursor-pointer flex-1 min-w-0 truncate text-left text-zinc-200 hover:text-amber-300"
-                    >
-                      {photo.rel_path}
-                    </button>
-                    <PhotoMark culling={photo.culling} />
-                    <span
-                      className={`text-xs shrink-0 ${
-                        photo === best ? "text-emerald-300" : "text-orange-300"
-                      }`}
-                    >
-                      {photo === best ? t.first : t.extra}
-                    </span>
-                  </li>
-                ))}
-              </ul>
+              <div className="divide-y divide-[#222228]">
+                {photos.slice(0, FILES_BESIDE_PICTURE).map((p) => file(p, p === best))}
+              </div>
             </div>
-          </section>
-        ))}
-      </div>
+          </div>
+        </div>
+      ),
+    };
+    const others = below.map((photo, index) => {
+      const last = index === below.length - 1;
+      return {
+        key: `${id}-${photo.id}`,
+        height: last ? 62 : 33,
+        render: () => (
+          <div className={last ? "pb-3" : ""}>
+            <div
+              className={`pl-40 pr-4 border-x border-[#27272A] bg-[#111114] ${end(last)}`}
+            >
+              <div className="border-t border-[#222228]">{file(photo, photo === best)}</div>
+            </div>
+          </div>
+        ),
+      };
+    });
+    return [top, ...others];
+  });
+
+  return (
+    <div className="flex-1 min-h-0 flex flex-col">
+      <PageHeader title={t.title} text={t.text}>
+        <span className="text-sm text-zinc-300 mr-1">
+          {t.summary(extras, formatBytes(wasted))}
+        </span>
+        <Button icon={MagnifyingGlass} disabled={isBusy} onClick={onFind}>
+          {t.findAgain}
+        </Button>
+        <Button tone="primary" disabled={isBusy} onClick={onRejectExtras}>
+          {t.rejectAll}
+        </Button>
+      </PageHeader>
+
+      <VirtualRows rows={rows} />
     </div>
   );
 }

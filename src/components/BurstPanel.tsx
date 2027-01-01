@@ -1,4 +1,10 @@
-import { useCallback, useState, type MouseEvent, type ReactNode } from "react";
+import {
+  useCallback,
+  useState,
+  useSyncExternalStore,
+  type MouseEvent,
+  type ReactNode,
+} from "react";
 import {
   Check,
   CheckCircle,
@@ -17,6 +23,7 @@ import { useText } from "../i18n";
 import type { CullingState, PhotoEntry } from "../types";
 import { formatTimestamp } from "../utils";
 import { Button, ConfirmButton, Dialog, EmptyState, PageHeader } from "./ui";
+import { VirtualRows, type VirtualRow } from "./VirtualRows";
 
 interface BurstPanelProps {
   groups: PhotoGroup[];
@@ -47,6 +54,7 @@ export function BurstPanel({
   const text = useText();
   const t = text.bursts;
   const [comparing, setComparing] = useState<number | null>(null);
+  const columns = useColumns();
   const closeCompare = useCallback(() => setComparing(null), []);
 
   if (groups.length === 0) {
@@ -72,6 +80,79 @@ export function BurstPanel({
   const photoCount = groups.reduce((sum, g) => sum + g.photos.length, 0);
   const compared = groups.find((g) => g.id === comparing);
 
+  // Every group is one card: a title row, then rows of photos
+  const rows = groups.flatMap((group): VirtualRow[] => {
+    const title = {
+      key: `${group.id}`,
+      height: 58,
+      render: () => (
+        <div className="px-4 py-3 rounded-t-xl border border-[#27272A] border-b-[#222228] bg-[#111114] flex flex-wrap items-center justify-between gap-2">
+          <h2 className="text-sm font-semibold text-zinc-50">
+            {t.group(group.id)}
+            <span className="font-normal text-zinc-400 ml-2">
+              {text.common.photos(group.photos.length)}
+              {" · "}
+              {formatTimestamp(group.photos[0].captured_ms ?? group.photos[0].modified_ms)}
+            </span>
+          </h2>
+          <div className="flex flex-wrap items-center gap-1.5">
+            <Button size="sm" tone="quiet" icon={Columns} onClick={() => setComparing(group.id)}>
+              {t.compare}
+            </Button>
+            <Button size="sm" disabled={isBusy} onClick={() => onKeepBest(group.id, false)}>
+              {t.keepBest}
+            </Button>
+            <Button
+              size="sm"
+              disabled={isBusy}
+              title={t.copyBestHint}
+              onClick={() => onKeepBest(group.id, true)}
+            >
+              {t.copyBest}
+            </Button>
+          </div>
+        </div>
+      ),
+    };
+    const photoRows = Array.from(
+      { length: Math.ceil(group.photos.length / columns) },
+      (_, row) => {
+        const start = row * columns;
+        const last = start + columns >= group.photos.length;
+        return {
+          key: `${group.id}-${group.photos[start].id}`,
+          height: last ? 315 : 283,
+          render: () => (
+            <div className={last ? "pb-5" : ""}>
+              <div
+                style={{ gridTemplateColumns: `repeat(${columns}, minmax(0, 1fr))` }}
+                className={`grid gap-3 px-3 pt-3 border-x border-[#27272A] bg-[#111114] ${
+                  last ? "pb-3 border-b rounded-b-xl" : ""
+                }`}
+              >
+                {group.photos.slice(start, start + columns).map((photo) => (
+                  <BurstTile
+                    key={photo.id}
+                    photo={photo}
+                    best={group.best}
+                    onShow={() => onShowPhoto(photo.id)}
+                  >
+                    <PhotoActions
+                      photo={photo}
+                      onCopy={() => onCopyPhoto(photo.id)}
+                      onSetCulling={(state) => onSetCulling(photo.id, state)}
+                    />
+                  </BurstTile>
+                ))}
+              </div>
+            </div>
+          ),
+        };
+      },
+    );
+    return [title, ...photoRows];
+  });
+
   return (
     <div className="flex-1 min-h-0 flex flex-col">
       <PageHeader title={t.title} text={t.text}>
@@ -90,57 +171,7 @@ export function BurstPanel({
         </ConfirmButton>
       </PageHeader>
 
-      <div className="flex-1 min-h-0 overflow-y-auto p-5 space-y-5">
-        {groups.map((group) => (
-          <section
-            key={group.id}
-            className="rounded-xl border border-[#27272A] bg-[#111114] overflow-hidden"
-          >
-            <div className="px-4 py-3 border-b border-[#222228] flex flex-wrap items-center justify-between gap-2">
-              <h2 className="text-sm font-semibold text-zinc-50">
-                {t.group(group.id)}
-                <span className="font-normal text-zinc-400 ml-2">
-                  {text.common.photos(group.photos.length)}
-                  {" · "}
-                  {formatTimestamp(group.photos[0].captured_ms ?? group.photos[0].modified_ms)}
-                </span>
-              </h2>
-              <div className="flex flex-wrap items-center gap-1.5">
-                <Button size="sm" tone="quiet" icon={Columns} onClick={() => setComparing(group.id)}>
-                  {t.compare}
-                </Button>
-                <Button size="sm" disabled={isBusy} onClick={() => onKeepBest(group.id, false)}>
-                  {t.keepBest}
-                </Button>
-                <Button
-                  size="sm"
-                  disabled={isBusy}
-                  title={t.copyBestHint}
-                  onClick={() => onKeepBest(group.id, true)}
-                >
-                  {t.copyBest}
-                </Button>
-              </div>
-            </div>
-            <div className="p-3 grid grid-cols-3 lg:grid-cols-4 xl:grid-cols-5 2xl:grid-cols-6 gap-3">
-              {group.photos.map((photo) => (
-                <BurstTile
-                  key={photo.id}
-                  photo={photo}
-                  best={group.best}
-                  onShow={() => onShowPhoto(photo.id)}
-                >
-                  <PhotoActions
-                    photo={photo}
-                    onCopy={() => onCopyPhoto(photo.id)}
-                    onSetCulling={(state) => onSetCulling(photo.id, state)}
-                  />
-                </BurstTile>
-              ))}
-            </div>
-          </section>
-        ))}
-      </div>
+      <VirtualRows rows={rows} />
 
       {compared && (
         <Compare
@@ -151,6 +182,23 @@ export function BurstPanel({
         />
       )}
     </div>
+  );
+}
+
+const COLUMNS = [
+  { minWidth: 1536, columns: 6 },
+  { minWidth: 1280, columns: 5 },
+  { minWidth: 1024, columns: 4 },
+];
+
+/** Photos per row for the current window width. */
+function useColumns(): number {
+  return useSyncExternalStore(
+    (onChange) => {
+      window.addEventListener("resize", onChange);
+      return () => window.removeEventListener("resize", onChange);
+    },
+    () => COLUMNS.find((c) => window.innerWidth >= c.minWidth)?.columns ?? 3,
   );
 }
 
