@@ -4,6 +4,7 @@ import {
   autoCullBursts,
   autoRejectDuplicates,
   cancelActiveOperation,
+  closeFolder,
   copyPhotoM,
   cullSingleBurst,
   estimateSavings,
@@ -25,6 +26,7 @@ import {
   setOutputDir,
   setPhotoCulling,
   showFolder,
+  startFolderOver,
   subscribeProgress,
   undoLastCopy,
   verifyNpotArchive,
@@ -40,6 +42,7 @@ import { ProgressBanner } from "./components/ProgressBanner";
 import { SearchDialog, type SearchRun, type SearchStep } from "./components/SearchDialog";
 import { SettingsModal } from "./components/SettingsModal";
 import { SmallCopiesDialog, type SmallCopiesRun } from "./components/SmallCopiesDialog";
+import { StartNewDialog } from "./components/StartNewDialog";
 import { StatusFooter } from "./components/StatusFooter";
 import { TopBar } from "./components/TopBar";
 import { Welcome } from "./components/Welcome";
@@ -57,6 +60,7 @@ import type {
   PhotoFilter,
   PhotoUpdateDelta,
   ProgressUpdate,
+  ScanResult,
   WorkspaceTab,
 } from "./types";
 import { baseName, errorText, formatBytes } from "./utils";
@@ -70,6 +74,7 @@ interface ToastNotice {
 const DEFAULT_CONFIG: AppConfig = {
   output_dir: null,
   last_source_dir: null,
+  recent_dirs: [],
   copy_strategy: "auto_reflink_hardlink_copy",
   collision_policy: "skip_if_identical_else_rename",
   burst_max_gap_secs: 2.5,
@@ -126,6 +131,7 @@ export default function App({ archiveToOpen }: { archiveToOpen: string | null })
 
   const [openArchive, setOpenArchive] = useState<OpenArchive | null>(null);
 
+  const [startNewOpen, setStartNewOpen] = useState(false);
   const [helpOpen, setHelpOpen] = useState(false);
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [isBusy, setIsBusy] = useState(false);
@@ -296,19 +302,53 @@ export default function App({ archiveToOpen }: { archiveToOpen: string | null })
     }
   };
 
+  /** Shows a folder from its first photo; `null` leads back to the start page. */
+  const showPhotosOf = (scan: ScanResult | null) => {
+    setSourceDir(scan?.source_dir ?? null);
+    setPhotos(scan?.photos ?? []);
+    setActiveId(scan?.photos[0]?.id ?? null);
+    setBurstsScanned(false);
+    setDuplicatesScanned(false);
+    setLastPackReport(null);
+    setUndoCount(0);
+    setFilter("all");
+    setZoomed(false);
+  };
+
+  /** What only a new piece of work resets, on top of `showPhotosOf`. */
+  const clearWorkspace = () => {
+    setSmallDir(null);
+    setOpenArchive(null);
+    setGridMode(false);
+    setActiveTab("cull");
+  };
+
+  const handleCloseFolder = () => {
+    setStartNewOpen(false);
+    void runTask(text().tasks.close, async () => {
+      setConfig(await closeFolder());
+      showPhotosOf(null);
+      clearWorkspace();
+    });
+  };
+
+  const handleStartOver = () => {
+    setStartNewOpen(false);
+    if (!sourceDir) return;
+    void runTask(text().tasks.startOver, async () => {
+      const scan = await startFolderOver(sourceDir);
+      setConfig(await getConfig());
+      showPhotosOf(scan);
+      clearWorkspace();
+      pushToast("success", text().toast.startedOver(scan.photos.length));
+    });
+  };
+
   const handleLoadSourceFolder = (folderPath: string) =>
     runTask(text().tasks.open, async () => {
       const scan = await scanSourceFolder(folderPath);
       const t = text().toast;
-      setSourceDir(scan.source_dir);
-      setPhotos(scan.photos);
-      setActiveId(scan.photos[0]?.id ?? null);
-      setBurstsScanned(false);
-      setDuplicatesScanned(false);
-      setLastPackReport(null);
-      setUndoCount(0);
-      setFilter("all");
-      setZoomed(false);
+      showPhotosOf(scan);
       if (scan.photos.length === 0) {
         pushToast("error", t.noPhotos(scan.source_dir));
         return;
@@ -704,6 +744,7 @@ export default function App({ archiveToOpen }: { archiveToOpen: string | null })
     }
   };
 
+  const closeStartNew = useCallback(() => setStartNewOpen(false), []);
   const closeHelp = useCallback(() => setHelpOpen(false), []);
   const closeSettings = useCallback(() => setSettingsOpen(false), []);
 
@@ -723,6 +764,7 @@ export default function App({ archiveToOpen }: { archiveToOpen: string | null })
         burstGroupCount={similarGroups.length}
         duplicateGroupCount={identicalGroups.length}
         isBusy={isBusy}
+        onStartNew={() => setStartNewOpen(true)}
         onPickSource={() => void handlePickSource()}
         onRefresh={handleRefresh}
         onPickOutput={() => void handlePickOutput()}
@@ -741,7 +783,7 @@ export default function App({ archiveToOpen }: { archiveToOpen: string | null })
 
       {photos.length === 0 && activeTab !== "archive" ? (
         <Welcome
-          lastSourceDir={config.last_source_dir}
+          recentDirs={config.recent_dirs}
           isBusy={isBusy}
           onPickSource={() => void handlePickSource()}
           onReopen={(dir) => void handleLoadSourceFolder(dir)}
@@ -896,6 +938,16 @@ export default function App({ archiveToOpen }: { archiveToOpen: string | null })
           )}
           <span>{toast.message}</span>
         </div>
+      )}
+
+      {startNewOpen && sourceDir && (
+        <StartNewDialog
+          sourceDir={sourceDir}
+          markedCount={photos.length - counts.unreviewed}
+          onOtherFolder={handleCloseFolder}
+          onStartOver={handleStartOver}
+          onClose={closeStartNew}
+        />
       )}
 
       {helpOpen && <HelpDialog onClose={closeHelp} />}

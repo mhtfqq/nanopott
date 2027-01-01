@@ -5,11 +5,12 @@ import {
   ShieldCheck,
 } from "@phosphor-icons/react";
 import { useText } from "../i18n";
-import { shortPath } from "../utils";
+import { baseName, shortPath } from "../utils";
 import { Button } from "./ui";
 
 interface WelcomeProps {
-  lastSourceDir: string | null;
+  /** Newest first. */
+  recentDirs: string[];
   isBusy: boolean;
   onPickSource: () => void;
   onReopen: (dir: string) => void;
@@ -17,7 +18,7 @@ interface WelcomeProps {
 }
 
 export function Welcome({
-  lastSourceDir,
+  recentDirs,
   isBusy,
   onPickSource,
   onReopen,
@@ -25,8 +26,8 @@ export function Welcome({
 }: WelcomeProps) {
   const t = useText().welcome;
   return (
-    <main className="flex-1 min-h-0 overflow-y-auto flex items-center justify-center p-8">
-      <div className="max-w-md w-full space-y-7">
+    <main className="flex-1 min-h-0 overflow-y-auto flex p-8">
+      <div className="m-auto max-w-md w-full space-y-7">
         <div className="space-y-2">
           <h1 className="font-display text-3xl font-semibold tracking-tight text-zinc-50">
             {t.title}
@@ -55,21 +56,39 @@ export function Welcome({
           >
             {isBusy ? t.opening : t.open}
           </Button>
-          {lastSourceDir && (
-            <Button
-              size="lg"
-              icon={ClockCounterClockwise}
-              disabled={isBusy}
-              title={lastSourceDir}
-              onClick={() => onReopen(lastSourceDir)}
-            >
-              {t.reopen(shortPath(lastSourceDir, 30))}
-            </Button>
-          )}
           <Button tone="quiet" icon={Archive} disabled={isBusy} onClick={onOpenArchive}>
             {t.openArchive}
           </Button>
         </div>
+
+        {recentDirs.length > 0 && (
+          <section className="space-y-2">
+            <h2 className="text-sm font-medium text-zinc-100">{t.recent}</h2>
+            <ul className="rounded-lg border border-[#2B2B32] bg-[#0E0E11] divide-y divide-[#222228] overflow-hidden">
+              {recentDirs.map((dir) => (
+                <li key={dir}>
+                  <button
+                    type="button"
+                    disabled={isBusy}
+                    title={dir}
+                    onClick={() => onReopen(dir)}
+                    className="cursor-pointer disabled:opacity-45 w-full h-10 px-3 flex items-center gap-2.5 text-left text-sm hover:bg-[#1C1C21] transition-colors"
+                  >
+                    <ClockCounterClockwise
+                      size={16}
+                      className="text-zinc-400 shrink-0"
+                      aria-hidden="true"
+                    />
+                    <span className="text-zinc-100 truncate">{baseName(dir)}</span>
+                    <span className="ml-auto pl-3 shrink-0 text-xs text-zinc-400">
+                      {shortPath(dir, 32)}
+                    </span>
+                  </button>
+                </li>
+              ))}
+            </ul>
+          </section>
+        )}
 
         <p className="flex items-center gap-2 text-sm text-zinc-400">
           <ShieldCheck size={18} className="text-emerald-400 shrink-0" aria-hidden="true" />

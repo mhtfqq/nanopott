@@ -13,6 +13,7 @@ export type CollisionPolicy =
 export interface AppConfig {
   output_dir: string | null;
   last_source_dir: string | null;
+  recent_dirs: string[];
   copy_strategy: CopyStrategy;
   collision_policy: CollisionPolicy;
   burst_max_gap_secs: number;

@@ -18,6 +18,7 @@ import type {
 let demoConfig: AppConfig = {
   output_dir: "D:/Photos/Selected_Output",
   last_source_dir: "D:/Photos/2026_Bali_Shoot_Demo",
+  recent_dirs: ["D:/Photos/2026_Bali_Shoot_Demo", "D:/Photos/2026_Family"],
   copy_strategy: "auto_reflink_hardlink_copy",
   collision_policy: "skip_if_identical_else_rename",
   burst_max_gap_secs: 2.5,
@@ -182,6 +183,19 @@ const commands = {
       recommended_label: "NTFS Hardlink (0 bytes, instant) — Reflink active on macOS APFS / Win ReFS",
     };
   
+  },
+
+  close_folder() {
+    demoPhotos = [];
+    demoUndoStack = [];
+    demoConfig = { ...demoConfig, output_dir: null };
+    return { ...demoConfig };
+  },
+
+  start_folder_over({ path }: { path: string }) {
+    demoUndoStack = [];
+    demoConfig = { ...demoConfig, output_dir: null };
+    return this.scan_source_folder({ path });
   },
 
   scan_source_folder({ path }: { path: string }) {

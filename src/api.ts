@@ -91,6 +91,8 @@ export const saveConfig = (config: AppConfig) => call<AppConfig>("save_config", 
 export const setOutputDir = (path: string) => call<AppConfig>("set_output_dir", { path });
 export const probeCopyCapability = (sourceDir: string, outputDir: string) => call<FsCapabilityProbe>("probe_copy_capability", { sourceDir, outputDir });
 export const scanSourceFolder = (path: string) => call<ScanResult>("scan_source_folder", { path });
+export const closeFolder = () => call<AppConfig>("close_folder");
+export const startFolderOver = (path: string) => call<ScanResult>("start_folder_over", { path });
 export const runDedup = () => call<AnalysisResponse<DedupReport>>("run_dedup");
 export const runBurstDetection = () => call<AnalysisResponse<BurstReport>>("run_burst_detection");
 export const setPhotoCulling = (photoIds: number[], culling: CullingState) => call<number>("set_photo_culling", { photoIds, culling });

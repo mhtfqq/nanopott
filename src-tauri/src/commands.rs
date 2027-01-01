@@ -168,7 +168,11 @@ pub async fn save_config(
     state: State<'_, SharedState>,
     mut config: AppConfig,
 ) -> CommandResult<AppConfig> {
-    config.last_source_dir = state.session().config.last_source_dir.clone();
+    {
+        let session = state.session();
+        config.last_source_dir = session.config.last_source_dir.clone();
+        config.recent_dirs = session.config.recent_dirs.clone();
+    }
     config.save_default().map_err(|e| e.to_string())?;
     state.session().config = config.clone();
     Ok(config)
@@ -220,6 +224,29 @@ pub async fn scan_source_folder(
         let _ = session.config.save_default();
         drop(session);
         state.request_save();
+        Ok(scan)
+    })
+    .await
+}
+
+/// Closes the open folder, so the next one starts on a clean page. Its marks stay saved.
+#[tauri::command]
+pub async fn close_folder(state: State<'_, SharedState>) -> CommandResult<AppConfig> {
+    let state = state.inner().clone();
+    blocking(move || state.close_folder()).await
+}
+
+/// Reads a folder again and forgets its marks and search results. No photo file is changed.
+#[tauri::command]
+pub async fn start_folder_over(
+    state: State<'_, SharedState>,
+    path: PathBuf,
+) -> CommandResult<ScanResult> {
+    let state = state.inner().clone();
+    blocking(move || {
+        let recursive = state.session().config.recursive_scan;
+        let scan = scan_folder(&path, recursive)?;
+        state.start_over(scan.source_dir.clone(), scan.photos.clone())?;
         Ok(scan)
     })
     .await

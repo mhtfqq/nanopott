@@ -40,6 +40,8 @@ pub struct AppConfig {
     pub output_dir: Option<PathBuf>,
     /// Most recently opened source folder.
     pub last_source_dir: Option<PathBuf>,
+    /// The latest source folders, newest first.
+    pub recent_dirs: Vec<PathBuf>,
     /// Copy strategy for 'M' action.
     pub copy_strategy: CopyStrategy,
     /// Collision handling when two files share the same filename.
@@ -65,6 +67,7 @@ impl Default for AppConfig {
         Self {
             output_dir: None,
             last_source_dir: None,
+            recent_dirs: Vec::new(),
             copy_strategy: CopyStrategy::AutoReflinkHardlinkCopy,
             collision_policy: CollisionPolicy::SkipIfIdenticalElseRename,
             burst_max_gap_secs: 2.5,
@@ -77,6 +80,8 @@ impl Default for AppConfig {
         }
     }
 }
+
+const MAX_RECENT_DIRS: usize = 5;
 
 /// `NANOPOTT_DATA_DIR` keeps settings, catalogs and previews in one chosen folder
 /// (portable installs, automated tests).
@@ -119,8 +124,22 @@ impl AppConfig {
 
     pub fn load_from(path: &Path) -> Result<Self> {
         let content = fs::read_to_string(path)?;
-        let cfg: AppConfig = serde_json::from_str(&content)?;
+        let mut cfg: AppConfig = serde_json::from_str(&content)?;
+        // Settings written before the list existed only know the last folder
+        if cfg.recent_dirs.is_empty() {
+            cfg.recent_dirs.extend(cfg.last_source_dir.clone());
+        }
         Ok(cfg)
+    }
+
+    /// Puts an opened folder at the top of the recent ones.
+    pub fn remember_source(&mut self, dir: &Path) {
+        // Windows paths may differ in upper and lower case only
+        let key = |path: &Path| path.to_string_lossy().to_lowercase();
+        self.recent_dirs.retain(|known| key(known) != key(dir));
+        self.recent_dirs.insert(0, dir.to_path_buf());
+        self.recent_dirs.truncate(MAX_RECENT_DIRS);
+        self.last_source_dir = Some(dir.to_path_buf());
     }
 
     pub fn save_to(&self, path: &Path) -> Result<()> {
@@ -132,5 +151,30 @@ impl AppConfig {
         fs::write(&tmp, json)?;
         fs::rename(&tmp, path)?;
         Ok(())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn recent_folders_are_unique_limited_and_newest_first() {
+        let mut config = AppConfig::default();
+        for name in ["a", "b", "c", "d", "e", "f", "B"] {
+            config.remember_source(Path::new(name));
+        }
+        let expected: Vec<PathBuf> = ["B", "f", "e", "d", "c"].map(PathBuf::from).into();
+        assert_eq!(config.recent_dirs, expected);
+        assert_eq!(config.last_source_dir, Some(PathBuf::from("B")));
+    }
+
+    #[test]
+    fn older_settings_keep_their_last_folder() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("config.json");
+        fs::write(&path, r#"{"last_source_dir":"photos"}"#).unwrap();
+        let config = AppConfig::load_from(&path).unwrap();
+        assert_eq!(config.recent_dirs, [PathBuf::from("photos")]);
     }
 }

@@ -33,6 +33,8 @@ const en = {
     duplicate: "Duplicate",
   },
   top: {
+    startNew: "Start new",
+    startNewHint: "Finish with this folder and begin with a clean page",
     openFolder: "Open photo folder",
     changeFolder: (path: string) => `Photos from ${path}\nClick to open another folder`,
     refresh: "Refresh",
@@ -58,8 +60,26 @@ const en = {
     safe: "NanoPott never deletes your original photos.",
     open: "Open photo folder",
     opening: "Reading photos…",
-    reopen: (path: string) => `Continue with ${path}`,
+    recent: "Continue earlier work",
     openArchive: "Open an archive (.npot)",
+  },
+  startNew: {
+    title: "Start new",
+    other: "Open another folder",
+    otherText: (folder: string) =>
+      `Back to the start page. Your marks in ${folder} stay saved, so you can continue later.`,
+    again: "Start this folder over",
+    againText: (folder: string) =>
+      `Clears all marks and search results of ${folder}, as if you open it for the first time.`,
+    note: "In both cases you choose a new copy folder. Your photos and the copies you made are not changed.",
+    confirmTitle: (folder: string) => `Start ${folder} over?`,
+    warning: (marked: number) =>
+      marked > 0
+        ? `The marks on ${photosEn(marked)} and the search results will be cleared. This cannot be undone.`
+        : "The search results of this folder will be cleared. No photo has a mark yet.",
+    safe: "Your photos and the copies you made are not changed.",
+    back: "Back",
+    confirm: "Yes, start over",
   },
   help: {
     title: "How NanoPott works",
@@ -377,6 +397,8 @@ const en = {
   } as Record<string, string>,
   tasks: {
     open: "Opening the folder",
+    close: "Closing the folder",
+    startOver: "Starting over",
     refresh: "Refreshing",
     marks: "Changing the marks",
     copy: "Copying",
@@ -396,6 +418,7 @@ const en = {
     noPhotos: (dir: string) => `No JPG or HEIC photos in ${dir}`,
     opened: (n: number, size: string) => `${photosEn(n)} opened (${size})`,
     restoredMarks: "Your earlier marks are back.",
+    startedOver: (n: number) => `Started over with ${photosEn(n)}`,
     refreshed: (added: number, removed: number) =>
       added || removed
         ? `Folder refreshed: ${num(added)} new, ${num(removed)} no longer there`
@@ -453,6 +476,8 @@ const id: Text = {
     duplicate: "Kembar",
   },
   top: {
+    startNew: "Mulai baru",
+    startNewHint: "Selesai dengan folder ini dan mulai dari halaman bersih",
     openFolder: "Buka folder foto",
     changeFolder: (path) => `Foto dari ${path}\nKlik untuk membuka folder lain`,
     refresh: "Refresh",
@@ -479,8 +504,26 @@ const id: Text = {
     safe: "NanoPott tidak pernah menghapus foto asli Anda.",
     open: "Buka folder foto",
     opening: "Membaca foto…",
-    reopen: (path) => `Lanjutkan ${path}`,
+    recent: "Lanjutkan pekerjaan sebelumnya",
     openArchive: "Buka arsip (.npot)",
+  },
+  startNew: {
+    title: "Mulai baru",
+    other: "Buka folder lain",
+    otherText: (folder) =>
+      `Kembali ke halaman awal. Tanda Anda di ${folder} tetap tersimpan, jadi bisa dilanjutkan nanti.`,
+    again: "Ulangi folder ini dari nol",
+    againText: (folder) =>
+      `Menghapus semua tanda dan hasil pencarian di ${folder}, seperti baru pertama kali dibuka.`,
+    note: "Di kedua pilihan, Anda memilih folder salinan yang baru. Foto asli dan salinan yang sudah dibuat tidak diubah.",
+    confirmTitle: (folder) => `Ulangi ${folder} dari nol?`,
+    warning: (marked) =>
+      marked > 0
+        ? `Tanda pada ${fotoId(marked)} dan hasil pencarian akan dihapus. Ini tidak bisa dibatalkan.`
+        : "Hasil pencarian folder ini akan dihapus. Belum ada foto yang ditandai.",
+    safe: "Foto asli dan salinan yang sudah dibuat tidak diubah.",
+    back: "Kembali",
+    confirm: "Ya, ulangi dari nol",
   },
   help: {
     title: "Cara kerja NanoPott",
@@ -796,6 +839,8 @@ const id: Text = {
   },
   tasks: {
     open: "Membuka folder",
+    close: "Menutup folder",
+    startOver: "Mengulang folder",
     refresh: "Refresh",
     marks: "Mengubah tanda",
     copy: "Menyalin",
@@ -815,6 +860,7 @@ const id: Text = {
     noPhotos: (dir) => `Tidak ada foto JPG atau HEIC di ${dir}`,
     opened: (n, size) => `${fotoId(n)} dibuka (${size})`,
     restoredMarks: "Tanda Anda sebelumnya sudah kembali.",
+    startedOver: (n) => `${fotoId(n)} dimulai lagi dari nol`,
     refreshed: (added, removed) =>
       added || removed
         ? `Folder dibaca ulang: ${num(added)} foto baru, ${num(removed)} sudah tidak ada`

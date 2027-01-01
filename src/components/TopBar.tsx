@@ -7,6 +7,7 @@ import {
   FolderOpen,
   GearSix,
   Images,
+  Plus,
   Question,
   StackSimple,
   type Icon,
@@ -22,6 +23,7 @@ interface TopBarProps {
   burstGroupCount: number;
   duplicateGroupCount: number;
   isBusy: boolean;
+  onStartNew: () => void;
   onPickSource: () => void;
   onRefresh: () => void;
   onPickOutput: () => void;
@@ -39,6 +41,7 @@ export function TopBar({
   burstGroupCount,
   duplicateGroupCount,
   isBusy,
+  onStartNew,
   onPickSource,
   onRefresh,
   onPickOutput,
@@ -66,6 +69,18 @@ export function TopBar({
           className="text-amber-400 shrink-0"
           aria-label="NanoPott"
         />
+        {sourceDir && (
+          <button
+            type="button"
+            onClick={onStartNew}
+            disabled={isBusy}
+            title={t.top.startNewHint}
+            className={`${folderButton} shrink-0`}
+          >
+            <Plus size={16} className="text-amber-400 shrink-0" aria-hidden="true" />
+            {t.top.startNew}
+          </button>
+        )}
         <button
           type="button"
           onClick={onPickSource}

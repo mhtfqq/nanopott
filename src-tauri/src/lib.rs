@@ -71,6 +71,8 @@ pub fn run() {
             commands::set_output_dir,
             commands::probe_copy_capability,
             commands::scan_source_folder,
+            commands::close_folder,
+            commands::start_folder_over,
             commands::run_dedup,
             commands::run_burst_detection,
             commands::set_photo_culling,

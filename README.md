@@ -88,3 +88,4 @@ cargo run --release -p nanopott-cli -- restore "D:/Archives/trip.npot" "D:/Resto
 - **Your files are never overwritten by a restore or an undo.** Restore adds `_2` to the name when a different file is already there; undo keeps a copy that was edited or whose original is gone.
 - Settings, culling decisions and thumbnails live in the user profile. Set `NANOPOTT_DATA_DIR` to keep them in a folder of your choice.
 - The language button (ID / EN) is in the top bar; the first start follows the language of the system. **Refresh** (`F5`) reads the open folder again and keeps every mark.
+- **Start new** closes the folder and returns to the start page, where the last five folders are listed; its marks stay saved. It can also start the same folder over, which clears its marks and search results. Both forget the copy folder, and neither changes a photo.
