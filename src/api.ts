@@ -15,6 +15,7 @@ import type {
   LaunchRequest,
   PackOptions,
   PackReport,
+  PhotoChoice,
   PhotoEntry,
   PhotoUpdateDelta,
   ProgressUpdate,
@@ -96,8 +97,8 @@ export const setPhotoCulling = (photoIds: number[], culling: CullingState) => ca
 export const autoCullBursts = () => call<PhotoUpdateDelta[]>("auto_cull_bursts");
 export const cullSingleBurst = (groupId: number, copyBestToOutput: boolean) => call<SingleBurstCullResponse>("cull_single_burst", { groupId, copyBestToOutput });
 export const autoRejectDuplicates = () => call<PhotoUpdateDelta[]>("auto_reject_duplicates");
-export const exportProxiesBatch = (outputDir: string, only: CullingState | null) =>
-  call<BatchProxyReport>("export_proxies_batch", { outputDir, only });
+export const exportProxiesBatch = (outputDir: string, which: PhotoChoice) =>
+  call<BatchProxyReport>("export_proxies_batch", { outputDir, which });
 export const warmThumbnailsCache = () => call<number>("warm_thumbnails_cache");
 export const copyPhotoM = (photoId: number) => call<CopyActionRecord>("copy_photo_m", { photoId });
 export const undoLastCopy = () => call<UndoResponse>("undo_last_copy");

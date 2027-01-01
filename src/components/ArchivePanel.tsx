@@ -16,7 +16,7 @@ import type {
   ArchiveEntry,
   ArchiveManifest,
   ArchiveSavingsEstimate,
-  CullingState,
+  PhotoChoice,
   PackOptions,
   PackReport,
   RestoreReport,
@@ -31,7 +31,7 @@ export interface OpenArchive {
 }
 
 /** How many small copies each choice makes; extra copies of a photo are not repeated. */
-export type SmallCounts = Record<"all" | "keeper" | "reject", number>;
+export type SmallCounts = Record<PhotoChoice, number>;
 
 type Mode = "create" | "open" | "small";
 
@@ -50,7 +50,7 @@ interface ArchivePanelProps {
   onPack: () => void;
   onPackAgain: () => void;
   onPickSmallDir: () => void;
-  onExportSmall: (only: CullingState | null, count: number) => void;
+  onExportSmall: (which: PhotoChoice, count: number) => void;
   onOpenArchive: () => void;
   onSaveEntry: (entryIndex: number) => void;
   onVerify: (path: string) => Promise<VerifyReport | null>;
@@ -596,6 +596,8 @@ function EntryViewer({
   );
 }
 
+const CHOICE_ORDER: PhotoChoice[] = ["all", "kept", "best_similar", "best_duplicates"];
+
 function SmallCopies({
   packOptions,
   smallCounts,
@@ -607,22 +609,22 @@ function SmallCopies({
 }: ArchivePanelProps) {
   const t = useText();
   const s = t.archive.small;
-  const [which, setWhich] = useState<keyof SmallCounts>("all");
+  const [which, setWhich] = useState<PhotoChoice>("all");
   const count = smallCounts[which];
-  const hint = count === 0 ? s.noPhotos : smallDir ? null : s.startHint;
+  const hint = count === 0 ? s.choices[which].none : smallDir ? null : s.startHint;
   return (
     <div className="space-y-6">
       <Heading title={s.title} text={s.text(packOptions.proxy_max_dimension)} />
       <Choice
         question={s.which}
-        columns={3}
+        columns={2}
         value={which}
         onChange={setWhich}
-        options={[
-          { value: "all", label: s.all, text: t.common.photos(smallCounts.all) },
-          { value: "keeper", label: s.kept, text: t.common.photos(smallCounts.keeper) },
-          { value: "reject", label: s.rejected, text: t.common.photos(smallCounts.reject) },
-        ]}
+        options={CHOICE_ORDER.map((choice) => ({
+          value: choice,
+          label: s.choices[choice].label,
+          text: `${t.common.photos(smallCounts[choice])} · ${s.choices[choice].text}`,
+        }))}
       />
       <div className="space-y-2">
         <h2 className="text-sm font-medium text-zinc-100">{s.folder}</h2>
@@ -649,7 +651,7 @@ function SmallCopies({
           size="lg"
           icon={ArrowsInSimple}
           disabled={isBusy || hint !== null}
-          onClick={() => onExportSmall(which === "all" ? null : which, count)}
+          onClick={() => onExportSmall(which, count)}
         >
           {s.start}
         </Button>

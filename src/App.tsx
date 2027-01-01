@@ -43,7 +43,7 @@ import { SmallCopiesDialog, type SmallCopiesRun } from "./components/SmallCopies
 import { StatusFooter } from "./components/StatusFooter";
 import { TopBar } from "./components/TopBar";
 import { Welcome } from "./components/Welcome";
-import { burstGroups, duplicateGroups } from "./groups";
+import { PHOTO_CHOICES, burstGroups, duplicateGroups } from "./groups";
 import { text } from "./i18n";
 import type {
   AppConfig,
@@ -52,6 +52,7 @@ import type {
   FsCapabilityProbe,
   PackOptions,
   PackReport,
+  PhotoChoice,
   PhotoEntry,
   PhotoFilter,
   PhotoUpdateDelta,
@@ -209,12 +210,11 @@ export default function App({ archiveToOpen }: { archiveToOpen: string | null })
   const closeSmallRun = useCallback(() => setSmallRun(null), []);
   const closeSearchRun = useCallback(() => setSearchRun(null), []);
   const smallCounts = useMemo(() => {
-    const unique = photos.filter((p) => !p.is_duplicate_secondary);
-    return {
-      all: unique.length,
-      keeper: unique.filter((p) => p.culling === "keeper").length,
-      reject: unique.filter((p) => p.culling === "reject").length,
-    };
+    const result = {} as Record<PhotoChoice, number>;
+    for (const which of Object.keys(PHOTO_CHOICES) as PhotoChoice[]) {
+      result[which] = photos.filter(PHOTO_CHOICES[which]).length;
+    }
+    return result;
   }, [photos]);
 
   const photosById = useMemo(() => {
@@ -616,10 +616,10 @@ export default function App({ archiveToOpen }: { archiveToOpen: string | null })
   };
 
   /** Runs in its own dialog, which also shows how it ended. */
-  const handleExportSmall = async (only: CullingState | null, count: number) => {
+  const handleExportSmall = async (which: PhotoChoice, count: number) => {
     if (!smallDir) return;
     const run = {
-      only,
+      which,
       count,
       outputDir: smallDir,
       maxDimension: packOptions.proxy_max_dimension,
@@ -628,7 +628,7 @@ export default function App({ archiveToOpen }: { archiveToOpen: string | null })
     setProgress(null);
     setSmallRun({ ...run, result: { kind: "running" } });
     try {
-      const report = await exportProxiesBatch(smallDir, only);
+      const report = await exportProxiesBatch(smallDir, which);
       setSmallRun({ ...run, result: { kind: "done", report } });
     } catch (e) {
       const message = errorText(e);
@@ -843,7 +843,7 @@ export default function App({ archiveToOpen }: { archiveToOpen: string | null })
               onPack={() => void handlePackArchive()}
               onPackAgain={() => setLastPackReport(null)}
               onPickSmallDir={() => void handlePickSmallDir()}
-              onExportSmall={(only, count) => void handleExportSmall(only, count)}
+              onExportSmall={(which, count) => void handleExportSmall(which, count)}
               onOpenArchive={() => void handleOpenArchive()}
               onSaveEntry={(index) => void handleSaveEntry(index)}
               onVerify={handleVerifyArchive}

@@ -78,7 +78,7 @@ fn small_copy_bytes(photo: &PhotoEntry, max_dimension: u32, quality: u8) -> Resu
     )
 }
 
-/// Exports compact lossy proxies for selected photos (all or rejects-only) in parallel
+/// Exports compact lossy proxies for the given photos (all or rejects-only) in parallel
 /// with cooperative cancellation and live progress reporting.
 pub fn export_batch_proxies(
     photos: &[PhotoEntry],
@@ -94,7 +94,6 @@ pub fn export_batch_proxies(
 
     let targets: Vec<&PhotoEntry> = photos
         .iter()
-        .filter(|p| !p.is_duplicate_secondary)
         .filter(|p| !rejects_only || p.culling == CullingState::Reject)
         .collect();
 

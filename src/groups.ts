@@ -1,4 +1,4 @@
-import type { PhotoEntry } from "./types";
+import type { PhotoChoice, PhotoEntry } from "./types";
 
 export interface PhotoGroup {
   id: number;
@@ -42,3 +42,11 @@ export const duplicateGroups = (photos: PhotoEntry[]) =>
     (p) => p.duplicate_group_id,
     (p) => !p.is_duplicate_secondary,
   );
+
+/** The same rules as `PhotoChoice::includes` in the backend. */
+export const PHOTO_CHOICES: Record<PhotoChoice, (p: PhotoEntry) => boolean> = {
+  all: () => true,
+  kept: (p) => p.culling === "keeper",
+  best_similar: (p) => p.burst_group_id !== null && p.is_burst_best,
+  best_duplicates: (p) => p.duplicate_group_id !== null && !p.is_duplicate_secondary,
+};

@@ -1,13 +1,13 @@
 import { FolderOpen } from "@phosphor-icons/react";
 import type { ReactNode } from "react";
 import { useText } from "../i18n";
-import type { BatchProxyReport, CullingState, ProgressUpdate } from "../types";
+import type { BatchProxyReport, PhotoChoice, ProgressUpdate } from "../types";
 import { formatBytes } from "../utils";
 import { Button, Dialog, Notice, ProgressBar } from "./ui";
 
 /** One run of "Make small copies", from the moment Start is pressed. */
 export interface SmallCopiesRun {
-  only: CullingState | null;
+  which: PhotoChoice;
   count: number;
   outputDir: string;
   maxDimension: number;
@@ -37,7 +37,6 @@ export function SmallCopiesDialog({
   const s = t.archive.small;
   const { result } = run;
   const running = result.kind === "running";
-  const which = run.only === "keeper" ? s.kept : run.only === "reject" ? s.rejected : s.all;
 
   return (
     <Dialog
@@ -80,7 +79,7 @@ export function SmallCopiesDialog({
         )}
 
         <dl className="rounded-lg border border-[#27272A] divide-y divide-[#222228] text-sm">
-          <Row label={s.rowPhotos}>{`${which} (${t.common.photos(run.count)})`}</Row>
+          <Row label={s.rowPhotos}>{`${s.choices[run.which].label} (${t.common.photos(run.count)})`}</Row>
           <Row label={s.rowPixels}>{s.pixels(run.maxDimension)}</Row>
           {result.kind === "done" && (
             <Row label={s.rowSize}>

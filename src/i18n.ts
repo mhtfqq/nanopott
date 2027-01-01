@@ -1,6 +1,7 @@
 // Every text of the UI in English and Indonesian. `id` must have the same shape as `en`, so a
 // missing translation is a type error.
 import { useSyncExternalStore } from "react";
+import type { PhotoChoice } from "./types";
 
 export type Language = "en" | "id";
 
@@ -275,9 +276,28 @@ const en = {
       text: (px: number) =>
         `Makes light JPGs (${px} pixels on the long side) that are quick to send by chat or email. Your original photos are not changed.`,
       which: "Which photos?",
-      all: "All photos",
-      kept: "Only the photos you kept",
-      rejected: "Only the photos you rejected",
+      choices: {
+        all: {
+          label: "All photos",
+          text: "everything in this folder, without exception",
+          none: "There are no photos in this folder.",
+        },
+        kept: {
+          label: "Photos you kept",
+          text: "the ones you marked with Keep",
+          none: "You have not marked any photo with Keep yet.",
+        },
+        best_similar: {
+          label: "Best of the similar shots",
+          text: "the sharpest one of each group",
+          none: "No groups yet. Search in the Similar shots tab first.",
+        },
+        best_duplicates: {
+          label: "Best of the duplicates",
+          text: "one of each group of identical files",
+          none: "No groups yet. Search in the Duplicates tab first.",
+        },
+      } as Record<PhotoChoice, { label: string; text: string; none: string }>,
       folder: "Save to",
       noFolder: "No folder chosen yet",
       pick: "Choose folder…",
@@ -286,7 +306,6 @@ const en = {
         "This is the folder of your original photos. The copies will be mixed with the originals and show up as extra photos after a refresh. A different folder is better.",
       start: "Start",
       startHint: "Choose a folder first.",
-      noPhotos: "There are no photos with this mark yet.",
       dialogTitle: {
         running: "Making small copies",
         done: "Small copies are ready",
@@ -676,9 +695,28 @@ const id: Text = {
       text: (px) =>
         `Membuat JPG ringan (sisi terpanjang ${px} piksel) yang cepat dikirim lewat chat atau email. Foto asli Anda tidak diubah.`,
       which: "Foto yang mana?",
-      all: "Semua foto",
-      kept: "Hanya foto yang dipilih",
-      rejected: "Hanya foto yang ditolak",
+      choices: {
+        all: {
+          label: "Semua foto",
+          text: "semua isi folder ini, tanpa terkecuali",
+          none: "Tidak ada foto di folder ini.",
+        },
+        kept: {
+          label: "Foto yang dipilih",
+          text: "yang Anda tandai dengan Pilih",
+          none: "Belum ada foto yang ditandai dengan Pilih.",
+        },
+        best_similar: {
+          label: "Foto yang unggul dari Foto mirip",
+          text: "yang paling tajam di tiap kelompok",
+          none: "Belum ada kelompok. Cari dulu di tab Foto mirip.",
+        },
+        best_duplicates: {
+          label: "Foto yang unggul dari Foto kembar",
+          text: "satu dari tiap kelompok file yang sama",
+          none: "Belum ada kelompok. Cari dulu di tab Foto kembar.",
+        },
+      },
       folder: "Simpan ke",
       noFolder: "Folder belum dipilih",
       pick: "Pilih folder…",
@@ -687,7 +725,6 @@ const id: Text = {
         "Ini folder foto asli Anda. Salinannya akan tercampur dengan foto asli dan ikut muncul sebagai foto tambahan setelah Refresh. Sebaiknya pilih folder lain.",
       start: "Mulai",
       startHint: "Pilih folder dulu.",
-      noPhotos: "Belum ada foto dengan tanda ini.",
       dialogTitle: {
         running: "Membuat salinan kecil",
         done: "Salinan kecil sudah jadi",

@@ -1,5 +1,6 @@
 // Sample data for working on the UI in a normal browser (`pnpm dev`). It is loaded only by the
 // development server and is not part of the application that gets built.
+import { PHOTO_CHOICES } from "./groups";
 import type {
   AppConfig,
   ArchiveManifest,
@@ -8,6 +9,7 @@ import type {
   CullingState,
   LaunchRequest,
   PackOptions,
+  PhotoChoice,
   PhotoEntry,
   PhotoUpdateDelta,
   SingleBurstCullResponse,
@@ -308,8 +310,8 @@ const commands = {
   
   },
 
-  export_proxies_batch({ outputDir, only }: { outputDir: string; only: CullingState | null }) {
-    const targets = demoPhotos.filter((p) => !only || p.culling === only);
+  export_proxies_batch({ outputDir, which }: { outputDir: string; which: PhotoChoice }) {
+    const targets = demoPhotos.filter(PHOTO_CHOICES[which]);
     const orig = targets.reduce((a, b) => a + b.size_bytes, 0);
     const prox = targets.length * 92_000;
     return {

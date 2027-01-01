@@ -14,7 +14,7 @@ use nanopott_core::{
     probe_filesystem_capability, read_archive_manifest, restore_archive_with_progress, scan_folder,
     undo_copy_action, verify_archive_with_progress,
 };
-use serde::Serialize;
+use serde::{Deserialize, Serialize};
 use std::path::PathBuf;
 use std::sync::atomic::Ordering;
 use tauri::{AppHandle, Emitter, State};
@@ -384,12 +384,38 @@ pub async fn auto_reject_duplicates(
     }))
 }
 
+/// Which photos get a small copy.
+#[derive(Debug, Clone, Copy, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum PhotoChoice {
+    /// Every photo, extra copies of the same file included
+    All,
+    Kept,
+    /// The sharpest photo of every group of similar shots
+    BestSimilar,
+    /// The first file of every group of duplicates
+    BestDuplicates,
+}
+
+impl PhotoChoice {
+    fn includes(self, photo: &PhotoEntry) -> bool {
+        match self {
+            Self::All => true,
+            Self::Kept => photo.culling == CullingState::Keeper,
+            Self::BestSimilar => photo.burst_group_id.is_some() && photo.is_burst_best,
+            Self::BestDuplicates => {
+                photo.duplicate_group_id.is_some() && !photo.is_duplicate_secondary
+            }
+        }
+    }
+}
+
 #[tauri::command]
 pub async fn export_proxies_batch(
     app: AppHandle,
     state: State<'_, SharedState>,
     output_dir: PathBuf,
-    only: Option<CullingState>,
+    which: PhotoChoice,
 ) -> CommandResult<BatchProxyReport> {
     let state = state.inner().clone();
     let cancel = state.begin_operation();
@@ -402,10 +428,7 @@ pub async fn export_proxies_batch(
                 session.config.proxy_quality,
             )
         };
-        let photos: Vec<_> = photos
-            .into_iter()
-            .filter(|p| only.is_none_or(|state| p.culling == state))
-            .collect();
+        let photos: Vec<_> = photos.into_iter().filter(|p| which.includes(p)).collect();
         export_batch_proxies(
             &photos,
             &output_dir,

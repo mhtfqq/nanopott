@@ -283,3 +283,6 @@ export type LaunchRequest =
   | { kind: "normal" }
   | { kind: "open_archive"; path: string }
   | { kind: "extract_archive"; path: string };
+
+/** Which photos get a small copy: everything, marked ones, or the best of each group. */
+export type PhotoChoice = "all" | "kept" | "best_similar" | "best_duplicates";
