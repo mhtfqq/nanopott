@@ -8,6 +8,7 @@
   <img src="https://img.shields.io/badge/Tauri-2-f59e0b?style=flat-square&logo=tauri&logoColor=white" alt="Tauri 2">
   <img src="https://img.shields.io/badge/React-19-f59e0b?style=flat-square&logo=react&logoColor=white" alt="React 19">
   <img src="https://img.shields.io/badge/Windows-10%2B-f59e0b?style=flat-square" alt="Windows 10 or newer">
+  <img src="https://img.shields.io/badge/macOS-11%2B-f59e0b?style=flat-square" alt="macOS 11 or newer">
 </p>
 
 <p align="center">
@@ -76,10 +77,22 @@ The [user guide](docs/user-guide.md) shows every page of the app.
 
 ## Get started
 
-1. Download `NanoPott-…-windows-x64.zip` from the [latest release](https://github.com/mhtfqq/nanopott/releases/latest).
-2. Unpack it and start `NanoPott.exe`. There is nothing to install.
+Download NanoPott from the [latest release](https://github.com/mhtfqq/nanopott/releases/latest).
+
+### Windows
+
+Unpack `NanoPott-…-windows-x64.zip` and start `NanoPott.exe`. There is nothing to install.
 
 You need 64-bit Windows 10 or newer. HEIC photos also need *HEIF Image Extensions* and *HEVC Video Extensions* from the Microsoft Store. The program is not signed, so Windows may show a SmartScreen warning the first time.
+
+### macOS
+
+Open `NanoPott-…-macos-universal.dmg` and drag NanoPott to Applications. It is built for Apple silicon and Intel, macOS 11 or newer.
+
+The app is not notarized by Apple, so macOS blocks it the first time. Try to open it once, then go to **System Settings > Privacy & Security** and choose **Open Anyway**. On older versions, right-click the app and choose **Open**.
+
+> [!NOTE]
+> The macOS version is new. An automatic test on Apple silicon opens a folder, shows a photo and marks it, but nobody has used the app on a Mac for real work yet. Please [report](https://github.com/mhtfqq/nanopott/issues) what does not work.
 
 ### Build from source
 
@@ -92,10 +105,7 @@ pnpm install
 pnpm tauri build --no-bundle
 ```
 
-The app is then at `target/release/nanopott-app.exe`. Use `pnpm tauri build` to make an installer as well.
-
-> [!NOTE]
-> The code also builds and passes its tests on macOS, but the app has not been tried on a Mac yet, so there is no download for it.
+The app is then in `target/release`. Use `pnpm tauri build` to make an installer as well.
 
 ## Keyboard shortcuts
 
@@ -127,7 +137,7 @@ That archive kept the sharpest photo of each series in full quality and the othe
 
 ## Command line
 
-The same engine is available as a command-line tool for scripts. Download `nanopott-cli-…-windows-x64.zip` from the [latest release](https://github.com/mhtfqq/nanopott/releases/latest), or build it with `cargo build --release -p nanopott-cli`.
+The same engine is available as a command-line tool for scripts. Download `nanopott-cli-…` for your system from the [latest release](https://github.com/mhtfqq/nanopott/releases/latest), or build it with `cargo build --release -p nanopott-cli`.
 
 ```bash
 nanopott analyze "D:/Photos/Trip"
