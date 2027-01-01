@@ -10,6 +10,7 @@ import type {
   LaunchRequest,
   PackOptions,
   PhotoChoice,
+  PhotoDetails,
   PhotoEntry,
   PhotoUpdateDelta,
   SingleBurstCullResponse,
@@ -315,6 +316,37 @@ const commands = {
   },
 
   upload_to_fotoyu() {},
+  forget_fotoyu_login() {},
+  open_download_page() {},
+
+  forget_recent_dir({ path }: { path: string }) {
+    const recent_dirs = demoConfig.recent_dirs.filter((dir) => dir !== path);
+    demoConfig = { ...demoConfig, recent_dirs };
+    return { ...demoConfig };
+  },
+
+  photo_details({ photoId }: { photoId: number }): PhotoDetails {
+    const p = demoPhotos.find((x) => x.id === photoId);
+    if (!p) throw new Error("Photo not found");
+    const phone = p.format === "heif";
+    return {
+      path: `${demoConfig.last_source_dir}/${p.rel_path}`,
+      camera_make: phone ? "Apple" : "Sony",
+      lens_model: phone ? "iPhone 16 Pro back camera" : `FE ${p.focal_length} F1.4 GM`,
+      focal_length_35mm: parseInt(p.focal_length ?? "0"),
+      exposure_bias: 0.3,
+      exposure_program: phone ? 2 : 3,
+      metering_mode: 5,
+      flash_fired: false,
+      white_balance: 0,
+      software: null,
+      artist: null,
+      copyright: null,
+      latitude: phone ? -8.80955 : null,
+      longitude: phone ? 115.16683 : null,
+      altitude: phone ? 12 : null,
+    };
+  },
 
   warm_thumbnails_cache() {
     return demoPhotos.length;

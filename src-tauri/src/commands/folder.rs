@@ -3,7 +3,10 @@
 use super::views::FolderView;
 use super::{CommandResult, blocking};
 use crate::state::SharedState;
-use nanopott_core::{AppConfig, FsCapabilityProbe, probe_filesystem_capability};
+use nanopott_core::{
+    AppConfig, FsCapabilityProbe, PhotoDetails, probe_filesystem_capability, read_photo_details,
+};
+use serde::Serialize;
 use std::path::PathBuf;
 use tauri::State;
 
@@ -41,6 +44,42 @@ pub async fn set_output_dir(
         config.save_default()?;
         session.config = config.clone();
         Ok(config)
+    })
+    .await
+}
+
+/// Takes a folder off the list on the start page. The folder and its saved marks stay.
+#[tauri::command]
+pub async fn forget_recent_dir(
+    state: State<'_, SharedState>,
+    path: PathBuf,
+) -> CommandResult<AppConfig> {
+    let mut session = state.session();
+    let mut config = session.config.clone();
+    config.forget_source(&path);
+    config.save_default().map_err(|e| e.to_string())?;
+    session.config = config.clone();
+    Ok(config)
+}
+
+/// Everything about a photo that is only read when somebody looks at it.
+#[derive(Debug, Serialize)]
+pub struct PhotoDetailsView {
+    path: PathBuf,
+    #[serde(flatten)]
+    details: PhotoDetails,
+}
+
+#[tauri::command]
+pub async fn photo_details(
+    state: State<'_, SharedState>,
+    photo_id: u64,
+) -> CommandResult<PhotoDetailsView> {
+    let path = state.session().photo(photo_id).map(|p| p.path.clone());
+    let path = path.ok_or("Photo not found")?;
+    blocking(move || {
+        let details = read_photo_details(&path)?;
+        Ok(PhotoDetailsView { path, details })
     })
     .await
 }

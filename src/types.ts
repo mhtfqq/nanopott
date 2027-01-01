@@ -54,6 +54,25 @@ export interface PhotoEntry extends PhotoUpdateDelta {
   focal_length: string | null;
 }
 
+/** What is read only when somebody looks at a photo. Codes are those of the EXIF standard. */
+export interface PhotoDetails {
+  path: string;
+  camera_make: string | null;
+  lens_model: string | null;
+  focal_length_35mm: number | null;
+  exposure_bias: number | null;
+  exposure_program: number | null;
+  metering_mode: number | null;
+  flash_fired: boolean | null;
+  white_balance: number | null;
+  software: string | null;
+  artist: string | null;
+  copyright: string | null;
+  latitude: number | null;
+  longitude: number | null;
+  altitude: number | null;
+}
+
 export interface ScanResult {
   source_dir: string;
   photos: PhotoEntry[];

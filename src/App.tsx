@@ -2,6 +2,8 @@ import { useCallback, useEffect, useState } from "react";
 import {
   cancelActiveOperation,
   closeFolder,
+  forgetFotoyuLogin,
+  forgetRecentDir,
   getConfig,
   isDemo,
   pickFolder,
@@ -36,7 +38,8 @@ import { useSearch } from "./hooks/useSearch";
 import { useSmallCopies } from "./hooks/useSmallCopies";
 import { useStable } from "./hooks/useStable";
 import { useTasks } from "./hooks/useTasks";
-import { text } from "./i18n";
+import { setLanguage, text } from "./i18n";
+import { language } from "./i18n/language";
 import { compareFolders } from "./photos";
 import { shortcutFor } from "./shortcuts";
 import type {
@@ -63,6 +66,9 @@ const DEFAULT_CONFIG: AppConfig = {
   recursive_scan: true,
 };
 
+const INFO_KEY = "nanopott.info";
+const rememberInfo = (shown: boolean) => localStorage.setItem(INFO_KEY, shown ? "on" : "off");
+
 type OpenDialog = "start_new" | "help" | "settings" | null;
 
 /** What a scan could not read, as the start of a message. */
@@ -79,6 +85,7 @@ export default function App({ archiveToOpen }: { archiveToOpen: string | null })
   const [activeTab, setActiveTab] = useState<WorkspaceTab>("cull");
   const [gridMode, setGridMode] = useState(false);
   const [zoomed, setZoomed] = useState(false);
+  const [infoShown, setInfoShown] = useState(() => localStorage.getItem(INFO_KEY) !== "off");
   const [dialog, setDialog] = useState<OpenDialog>(null);
   const [fsProbe, setFsProbe] = useState<FsCapabilityProbe | null>(null);
 
@@ -156,6 +163,16 @@ export default function App({ archiveToOpen }: { archiveToOpen: string | null })
   const pickSource = async () => {
     const picked = await chooseFolder(text().dialogs.photos);
     if (picked) await loadFolder(picked);
+  };
+
+  const forgetFolder = (dir: string) =>
+    forgetRecentDir(dir).then(setConfig, (e) => showFailure(text().tasks.settings, e));
+
+  const clearCookies = async () => {
+    await forgetFotoyuLogin();
+    // macOS can only clear everything that the web view stored
+    setLanguage(language());
+    rememberInfo(infoShown);
   };
 
   /** Reads the open folder again. Marks, the current photo and the filter stay as they are. */
@@ -261,6 +278,13 @@ export default function App({ archiveToOpen }: { archiveToOpen: string | null })
     setZoomed(false);
   };
 
+  const toggleInfo = () => {
+    rememberInfo(!infoShown);
+    setInfoShown(!infoShown);
+    // The enlargement was measured for the old width
+    setZoomed(false);
+  };
+
   const onKeyDown = useStable((e: KeyboardEvent) => {
     const shortcut = shortcutFor(e, { tab: activeTab, isTyping: isTypingIn(e.target) });
     if (!shortcut || (shortcut.kind === "zoom" && (gridMode || !activePhoto))) return;
@@ -286,6 +310,8 @@ export default function App({ archiveToOpen }: { archiveToOpen: string | null })
         return setZoomed((on) => !on);
       case "grid":
         return toggleGrid();
+      case "info":
+        return gridMode ? undefined : toggleInfo();
       case "ignore":
         return;
     }
@@ -304,6 +330,7 @@ export default function App({ archiveToOpen }: { archiveToOpen: string | null })
   const onOpenSettings = useCallback(() => setDialog("settings"), []);
   const closeDialog = useCallback(() => setDialog(null), []);
   const onToggleZoom = useCallback(() => setZoomed((on) => !on), []);
+  const onToggleInfo = useStable(toggleInfo);
   const onPrev = useStable(() => step(-1));
   const onNext = useStable(() => step(1));
   const onCopyActive = useStable(copyActive);
@@ -364,6 +391,7 @@ export default function App({ archiveToOpen }: { archiveToOpen: string | null })
           isBusy={isBusy}
           onPickSource={onPickSource}
           onReopen={(dir) => void loadFolder(dir)}
+          onForget={(dir) => void forgetFolder(dir)}
           onOpenArchive={() => setActiveTab("archive")}
         />
       ) : (
@@ -387,6 +415,8 @@ export default function App({ archiveToOpen }: { archiveToOpen: string | null })
                     totalInView={shown.length}
                     zoomed={zoomed}
                     justCopiedFlash={marks.justCopied}
+                    infoShown={infoShown}
+                    onToggleInfo={onToggleInfo}
                     onToggleZoom={onToggleZoom}
                     onPrev={onPrev}
                     onNext={onNext}
@@ -509,6 +539,7 @@ export default function App({ archiveToOpen }: { archiveToOpen: string | null })
           hasPhotos={photos.length > 0}
           onPickOutput={() => chooseFolder(text().dialogs.copy)}
           onPrepareThumbnails={prepareThumbnails}
+          onClearCookies={clearCookies}
           onSave={(next) => void saveSettings(next)}
           onClose={closeDialog}
         />

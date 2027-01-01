@@ -5,6 +5,7 @@ import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import App from "./App";
 import * as api from "./api";
 import { setLanguage, text } from "./i18n";
+import { isNewer } from "./utils";
 
 vi.mock("./api", async (original) => ({ ...(await original<typeof import("./api")>()) }));
 
@@ -160,4 +161,63 @@ it("hands the new small copies over to FotoYu", async () => {
   expect(screen.getByText(/16 photos added to the FotoYu upload page/)).toBeTruthy();
   act(() => tell("drag"));
   expect(screen.getByText(/drag them to the Photo box/)).toBeTruthy();
+});
+
+it("removes a folder from the recent ones", async () => {
+  await openSampleFolder();
+  await user.click(screen.getByRole("button", { name: /Start new/ }));
+  await user.click(screen.getByText(text().startNew.other));
+  await user.click(await screen.findByRole("button", { name: "Options for 2026_Family" }));
+  await user.keyboard("{Escape}");
+  expect(screen.queryByRole("menu")).toBeNull();
+  await user.click(screen.getByRole("button", { name: "Options for 2026_Family" }));
+  await user.click(screen.getByRole("menuitem", { name: "Remove from list" }));
+  await waitFor(() => expect(screen.queryByText("2026_Family")).toBeNull());
+  expect(screen.getByText("2026_Bali_Shoot_Demo")).toBeTruthy();
+});
+
+it("shows what the camera wrote about the photo, until it is hidden", async () => {
+  await openSampleFolder();
+  const info = await screen.findByRole("complementary", { name: text().info.title });
+  expect(await within(info).findByText("Sony A7 IV")).toBeTruthy();
+  expect(await within(info).findByText("+0.3 EV")).toBeTruthy();
+  expect(within(info).getByText("Aperture priority")).toBeTruthy();
+  await user.keyboard("i");
+  expect(screen.queryByRole("complementary", { name: text().info.title })).toBeNull();
+  await user.keyboard("i");
+  expect(screen.getByRole("complementary", { name: text().info.title })).toBeTruthy();
+});
+
+it("offers a newer version and says so when there is none", async () => {
+  await openSampleFolder();
+  const latest = vi.spyOn(api, "latestVersion").mockRejectedValueOnce(new Error("offline"));
+  const openPage = vi.spyOn(api, "openDownloadPage");
+  await user.click(screen.getByRole("button", { name: text().top.settings }));
+  const check = () => screen.findByRole("button", { name: text().settings.updateCheck });
+  await user.click(await check());
+  expect(await screen.findByText(text().settings.updateFailed)).toBeTruthy();
+  latest.mockResolvedValueOnce("0.0.0");
+  await user.click(await check());
+  expect(await screen.findByText(text().settings.updateNone)).toBeTruthy();
+  latest.mockResolvedValueOnce("0.10.0");
+  await user.click(await check());
+  await user.click(await screen.findByRole("button", { name: text().settings.updateDownload }));
+  expect(openPage).toHaveBeenCalled();
+});
+
+it("clears the FotoYu cookies and keeps the language", async () => {
+  const forget = vi.spyOn(api, "forgetFotoyuLogin").mockImplementation(async () => localStorage.clear());
+  await openSampleFolder();
+  await user.click(screen.getByRole("button", { name: text().top.settings }));
+  await user.click(screen.getByRole("button", { name: text().settings.cookiesClear }));
+  expect(await screen.findByText(text().settings.cookiesCleared)).toBeTruthy();
+  expect(forget).toHaveBeenCalled();
+  expect(localStorage.getItem("nanopott.language")).toBe("en");
+});
+
+it("compares versions as numbers", () => {
+  expect(isNewer("0.10.0", "0.9.9")).toBe(true);
+  expect(isNewer("1.0.0", "0.9.9")).toBe(true);
+  expect(isNewer("0.2.0", "0.2.0")).toBe(false);
+  expect(isNewer("0.1.9", "0.2.0")).toBe(false);
 });

@@ -1,6 +1,7 @@
 use crate::model::{PhotoEntry, PhotoFormat};
 use chrono::{Local, NaiveDateTime};
-use exif::{In, Reader, Tag, Value};
+use exif::{Exif, In, Reader, Tag, Value};
+use serde::Serialize;
 use std::fs::File;
 use std::io::{BufReader, Read, Seek, SeekFrom};
 use std::path::Path;
@@ -122,6 +123,99 @@ pub fn read_exif_summary(path: &Path, format: PhotoFormat) -> ExifSummary {
     }
 
     summary
+}
+
+/// What the camera wrote about a photo beyond the `ExifSummary`. Read for one photo at a time, when
+/// somebody looks at it. Codes are those of the EXIF standard.
+#[derive(Debug, Clone, Default, PartialEq, Serialize)]
+pub struct PhotoDetails {
+    pub camera_make: Option<String>,
+    pub lens_model: Option<String>,
+    pub focal_length_35mm: Option<u32>,
+    pub exposure_bias: Option<f64>,
+    pub exposure_program: Option<u32>,
+    pub metering_mode: Option<u32>,
+    pub flash_fired: Option<bool>,
+    /// 0 is automatic, 1 is manual
+    pub white_balance: Option<u32>,
+    pub software: Option<String>,
+    pub artist: Option<String>,
+    pub copyright: Option<String>,
+    /// Degrees; negative values are south and west
+    pub latitude: Option<f64>,
+    pub longitude: Option<f64>,
+    /// Metres above the sea
+    pub altitude: Option<f64>,
+}
+
+/// A photo without EXIF data has no details, which is not an error.
+pub fn read_photo_details(path: &Path) -> std::io::Result<PhotoDetails> {
+    let mut reader = BufReader::new(File::open(path)?);
+    Ok(Reader::new()
+        .read_from_container(&mut reader)
+        .map(|exif| details_of(&exif))
+        .unwrap_or_default())
+}
+
+fn details_of(exif: &Exif) -> PhotoDetails {
+    let value = |tag| exif.get_field(tag, In::PRIMARY).map(|field| &field.value);
+    let code = |tag| value(tag)?.get_uint(0);
+    let text = |tag| {
+        let Value::Ascii(lines) = value(tag)? else {
+            return None;
+        };
+        // Cameras fill unused fields with zeros or spaces
+        let text = String::from_utf8_lossy(lines.first()?);
+        let text = text.trim_matches(|c: char| c.is_whitespace() || c == '\0');
+        (!text.is_empty()).then(|| text.to_string())
+    };
+    let numbers = |tag| -> Option<Vec<f64>> {
+        let numbers: Vec<f64> = match value(tag)? {
+            Value::Rational(v) => v.iter().map(|r| r.to_f64()).collect(),
+            Value::SRational(v) => v.iter().map(|r| r.to_f64()).collect(),
+            _ => return None,
+        };
+        // Zero divided by zero means "unknown"
+        (!numbers.is_empty() && numbers.iter().all(|n| n.is_finite())).then_some(numbers)
+    };
+    let degrees = |tag, reference, negative: &str, limit: f64| {
+        let parts = numbers(tag)?;
+        let [d, m, s] = parts[..] else { return None };
+        let degrees = d + m / 60.0 + s / 3600.0;
+        let sign = if text(reference)?.eq_ignore_ascii_case(negative) {
+            -1.0
+        } else {
+            1.0
+        };
+        (degrees <= limit).then_some(sign * degrees)
+    };
+    let position = degrees(Tag::GPSLatitude, Tag::GPSLatitudeRef, "S", 90.0).zip(degrees(
+        Tag::GPSLongitude,
+        Tag::GPSLongitudeRef,
+        "W",
+        180.0,
+    ));
+    let below_sea =
+        matches!(value(Tag::GPSAltitudeRef), Some(Value::Byte(v)) if v.first() == Some(&1));
+
+    PhotoDetails {
+        camera_make: text(Tag::Make),
+        lens_model: text(Tag::LensModel),
+        focal_length_35mm: code(Tag::FocalLengthIn35mmFilm).filter(|&mm| mm > 0),
+        exposure_bias: numbers(Tag::ExposureBiasValue).map(|v| v[0]),
+        exposure_program: code(Tag::ExposureProgram),
+        metering_mode: code(Tag::MeteringMode),
+        flash_fired: code(Tag::Flash).map(|bits| bits & 1 == 1),
+        white_balance: code(Tag::WhiteBalance),
+        software: text(Tag::Software),
+        artist: text(Tag::Artist),
+        copyright: text(Tag::Copyright),
+        latitude: position.map(|(latitude, _)| latitude),
+        longitude: position.map(|(_, longitude)| longitude),
+        altitude: position
+            .and(numbers(Tag::GPSAltitude))
+            .map(|v| if below_sea { -v[0] } else { v[0] }),
+    }
 }
 
 /// EXIF orientation (1..=8) of a JPEG in memory; 1 when it has none.
@@ -310,6 +404,95 @@ fn format_focal_length(val: &Value) -> String {
 mod tests {
     use super::*;
     use chrono::{TimeZone, Timelike};
+
+    /// A JPEG that holds nothing but these fields.
+    fn jpeg_with(fields: &[(Tag, Value)]) -> tempfile::NamedTempFile {
+        let fields: Vec<exif::Field> = fields
+            .iter()
+            .map(|(tag, value)| exif::Field {
+                tag: *tag,
+                ifd_num: In::PRIMARY,
+                value: value.clone(),
+            })
+            .collect();
+        let mut writer = exif::experimental::Writer::new();
+        fields.iter().for_each(|field| writer.push_field(field));
+        let mut tiff = std::io::Cursor::new(Vec::new());
+        writer.write(&mut tiff, false).unwrap();
+        let tiff = tiff.into_inner();
+
+        let mut jpeg = vec![0xFF, 0xD8, 0xFF, 0xE1];
+        jpeg.extend((tiff.len() as u16 + 8).to_be_bytes());
+        jpeg.extend(b"Exif\0\0");
+        jpeg.extend(tiff);
+        jpeg.extend([0xFF, 0xD9]);
+        let file = tempfile::NamedTempFile::new().unwrap();
+        std::fs::write(file.path(), jpeg).unwrap();
+        file
+    }
+
+    fn rationals<const N: usize>(values: [(u32, u32); N]) -> Value {
+        Value::Rational(
+            values
+                .map(|(num, denom)| exif::Rational { num, denom })
+                .into(),
+        )
+    }
+
+    fn ascii(text: &str) -> Value {
+        Value::Ascii(vec![text.as_bytes().to_vec()])
+    }
+
+    #[test]
+    fn details_are_read_as_the_camera_wrote_them() {
+        let file = jpeg_with(&[
+            (Tag::Make, ascii("SONY  ")),
+            (Tag::Artist, ascii("    ")),
+            (Tag::ExposureProgram, Value::Short(vec![1])),
+            (Tag::Flash, Value::Short(vec![16])),
+            (Tag::FocalLengthIn35mmFilm, Value::Short(vec![0])),
+            (
+                Tag::ExposureBiasValue,
+                Value::SRational(vec![exif::SRational { num: -7, denom: 10 }]),
+            ),
+            (Tag::GPSLatitudeRef, ascii("S")),
+            (Tag::GPSLatitude, rationals([(8, 1), (30, 1), (0, 1)])),
+            (Tag::GPSLongitudeRef, ascii("E")),
+            (Tag::GPSLongitude, rationals([(115, 1), (15, 1), (36, 1)])),
+        ]);
+        let details = read_photo_details(file.path()).unwrap();
+        let expected = PhotoDetails {
+            camera_make: Some("SONY".into()),
+            exposure_program: Some(1),
+            flash_fired: Some(false),
+            exposure_bias: Some(-0.7),
+            latitude: Some(-8.5),
+            longitude: Some(115.26),
+            ..Default::default()
+        };
+        assert_eq!(details, expected);
+    }
+
+    #[test]
+    fn an_unknown_position_is_not_shown_as_a_place() {
+        let file = jpeg_with(&[
+            (Tag::GPSLatitudeRef, ascii("N")),
+            (Tag::GPSLatitude, rationals([(0, 0), (0, 0), (0, 0)])),
+            (Tag::GPSLongitudeRef, ascii("E")),
+            (Tag::GPSLongitude, rationals([(115, 1), (15, 1), (36, 1)])),
+        ]);
+        let details = read_photo_details(file.path()).unwrap();
+        assert_eq!(details, PhotoDetails::default());
+    }
+
+    #[test]
+    fn a_photo_without_exif_has_no_details_but_a_missing_one_is_an_error() {
+        let file = tempfile::NamedTempFile::new().unwrap();
+        std::fs::write(file.path(), [0xFF, 0xD8, 0xFF, 0xD9]).unwrap();
+        let details = read_photo_details(file.path()).unwrap();
+        assert_eq!(details, PhotoDetails::default());
+        assert!(read_photo_details(&file.path().join("gone.jpg")).is_err());
+    }
 
     #[test]
     fn capture_time_is_shown_as_the_camera_recorded_it() {

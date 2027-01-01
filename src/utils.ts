@@ -17,7 +17,7 @@ export function formatPercent(value: number): string {
   return value.toLocaleString(locale(), { maximumFractionDigits: 0 });
 }
 
-export function formatTimestamp(ms: number | null): string {
+export function formatTimestamp(ms: number | null, withSeconds = false): string {
   if (!ms) return text().noDate;
   const d = new Date(ms);
   return d.toLocaleString(locale(), {
@@ -26,6 +26,7 @@ export function formatTimestamp(ms: number | null): string {
     day: "2-digit",
     hour: "2-digit",
     minute: "2-digit",
+    second: withSeconds ? "2-digit" : undefined,
     hour12: false,
   });
 }
@@ -40,6 +41,13 @@ export function shortPath(path: string, maxLen = 36): string {
   const parts = path.replace(/\\/g, "/").split("/").filter(Boolean);
   if (parts.length <= 2) return `...${path.slice(-(maxLen - 3))}`;
   return `${parts[0]}/.../${parts.slice(-2).join("/")}`;
+}
+
+/** Compares versions such as "0.10.1" and "0.9.0". */
+export function isNewer(version: string, than: string): boolean {
+  const [a, b] = [version, than].map((v) => v.split(".").map(Number));
+  const different = a.findIndex((part, i) => part !== (b[i] ?? 0));
+  return different >= 0 && a[different] > (b[different] ?? 0);
 }
 
 /** Tauri commands reject with a plain string, everything else with an `Error`. */

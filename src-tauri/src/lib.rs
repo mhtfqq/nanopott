@@ -107,6 +107,10 @@ pub fn run() {
             commands::system::show_folder,
             commands::system::close_app,
             commands::fotoyu::upload_to_fotoyu,
+            commands::fotoyu::forget_fotoyu_login,
+            commands::system::open_download_page,
+            commands::folder::forget_recent_dir,
+            commands::folder::photo_details,
             commands::system::file_menu_status,
             commands::system::set_file_menu,
         ])

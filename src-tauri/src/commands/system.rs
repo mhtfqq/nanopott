@@ -45,6 +45,13 @@ pub fn show_folder(path: PathBuf) -> CommandResult<()> {
         .map_err(|e| e.to_string())
 }
 
+/// Shows the newest release in the browser. The address is fixed, so the UI cannot open others.
+#[tauri::command]
+pub fn open_download_page() -> CommandResult<()> {
+    const PAGE: &str = "https://github.com/mhtfqq/nanopott/releases/latest";
+    tauri_plugin_opener::open_url(PAGE, None::<&str>).map_err(|e| e.to_string())
+}
+
 #[tauri::command]
 pub fn close_app(app: AppHandle) {
     app.exit(0);

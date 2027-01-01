@@ -178,6 +178,43 @@ pub async fn upload_to_fotoyu(
     Ok(())
 }
 
+/// Logs out of FotoYu and of the accounts that were used for it: closes the window and removes
+/// the cookies and what the website stored. The app itself uses no cookies.
+#[tauri::command]
+pub async fn forget_fotoyu_login(app: AppHandle) -> CommandResult<()> {
+    if let Some(window) = app.get_webview_window(WINDOW) {
+        window.destroy().map_err(|e| e.to_string())?;
+    }
+    // All windows share one browser profile
+    let main = app.get_webview_window("main").ok_or("No main window")?;
+    tauri::async_runtime::spawn_blocking(move || clear_login(&main))
+        .await
+        .map_err(|e| e.to_string())?
+}
+
+#[cfg(windows)]
+fn clear_login(main: &WebviewWindow) -> CommandResult<()> {
+    use serde_json::json;
+    let website = json!({ "origin": "https://www.fotoyu.com", "storageTypes": "all" });
+    devtools::call(main, "Storage.clearDataForOrigin", &website)?;
+    devtools::call(main, "Network.clearBrowserCookies", &json!({})).map(drop)
+}
+
+/// There is no way to clear one website only, so this also removes the chosen language, which the
+/// UI saves again.
+#[cfg(not(windows))]
+fn clear_login(main: &WebviewWindow) -> CommandResult<()> {
+    main.clear_all_browsing_data().map_err(|e| e.to_string())?;
+    // It works in the background and does not tell when it is done
+    for _ in 0..20 {
+        std::thread::sleep(Duration::from_millis(250));
+        if main.cookies().map_err(|e| e.to_string())?.is_empty() {
+            return Ok(());
+        }
+    }
+    Err("The cookies could not be removed".into())
+}
+
 fn tell(app: &AppHandle, news: &str) {
     let _ = app.emit_to("main", EVENT, news);
 }

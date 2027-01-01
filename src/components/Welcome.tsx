@@ -1,11 +1,6 @@
-import {
-  Archive,
-  ClockCounterClockwise,
-  FolderOpen,
-  ShieldCheck,
-} from "@phosphor-icons/react";
+import { Archive, FolderOpen, ShieldCheck } from "@phosphor-icons/react";
 import { useText } from "../i18n";
-import { baseName, shortPath } from "../utils";
+import { RecentFolders } from "./RecentFolders";
 import { Button } from "./ui";
 
 interface WelcomeProps {
@@ -14,6 +9,7 @@ interface WelcomeProps {
   isBusy: boolean;
   onPickSource: () => void;
   onReopen: (dir: string) => void;
+  onForget: (dir: string) => void;
   onOpenArchive: () => void;
 }
 
@@ -22,6 +18,7 @@ export function Welcome({
   isBusy,
   onPickSource,
   onReopen,
+  onForget,
   onOpenArchive,
 }: WelcomeProps) {
   const t = useText().welcome;
@@ -62,32 +59,12 @@ export function Welcome({
         </div>
 
         {recentDirs.length > 0 && (
-          <section className="space-y-2">
-            <h2 className="text-sm font-medium text-zinc-100">{t.recent}</h2>
-            <ul className="rounded-lg border border-[#2B2B32] bg-[#0E0E11] divide-y divide-[#222228] overflow-hidden">
-              {recentDirs.map((dir) => (
-                <li key={dir}>
-                  <button
-                    type="button"
-                    disabled={isBusy}
-                    title={dir}
-                    onClick={() => onReopen(dir)}
-                    className="cursor-pointer disabled:opacity-45 w-full h-10 px-3 flex items-center gap-2.5 text-left text-sm hover:bg-[#1C1C21] transition-colors"
-                  >
-                    <ClockCounterClockwise
-                      size={16}
-                      className="text-zinc-400 shrink-0"
-                      aria-hidden="true"
-                    />
-                    <span className="text-zinc-100 truncate">{baseName(dir)}</span>
-                    <span className="ml-auto pl-3 shrink-0 text-xs text-zinc-400">
-                      {shortPath(dir, 32)}
-                    </span>
-                  </button>
-                </li>
-              ))}
-            </ul>
-          </section>
+          <RecentFolders
+            dirs={recentDirs}
+            isBusy={isBusy}
+            onOpen={onReopen}
+            onForget={onForget}
+          />
         )}
 
         <p className="flex items-center gap-2 text-sm text-zinc-400">

@@ -36,6 +36,7 @@ pub use dedup::{
     reject_duplicate_copies,
 };
 pub use error::{NanopottError, Result};
+pub use exif_meta::{PhotoDetails, read_photo_details};
 pub use model::{
     ArchiveSavingsEstimate, BurstGroup, BurstReport, CopyMethod, CullingState, DedupReport,
     DuplicateGroup, PhotoEntry, PhotoFormat, ScanResult,

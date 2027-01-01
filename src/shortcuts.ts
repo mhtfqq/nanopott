@@ -1,7 +1,7 @@
 import type { CullingState, WorkspaceTab } from "./types";
 
 export type Shortcut =
-  | { kind: "refresh" | "undo" | "previous" | "next" | "copy" | "zoom" | "grid" }
+  | { kind: "refresh" | "undo" | "previous" | "next" | "copy" | "zoom" | "grid" | "info" }
   | { kind: "tab"; tab: WorkspaceTab }
   /** Sets the mark, or takes it away when the photo already has it. */
   | { kind: "toggle"; mark: CullingState }
@@ -26,6 +26,7 @@ const PHOTO_KEYS: Record<string, Shortcut> = {
   x: { kind: "toggle", mark: "reject" },
   u: { kind: "unmark" },
   g: { kind: "grid" },
+  i: { kind: "info" },
 };
 
 /** What a key press asks for; `null` leaves it to the web view. */

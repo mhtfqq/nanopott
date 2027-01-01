@@ -1,6 +1,7 @@
 import { useState } from "react";
 import { useText } from "../i18n";
 import type { AppConfig, CollisionPolicy, CopyStrategy, FsCapabilityProbe } from "../types";
+import { AppCare } from "./AppCare";
 import { Button, Choice, Dialog, Notice } from "./ui";
 
 interface SettingsModalProps {
@@ -9,6 +10,7 @@ interface SettingsModalProps {
   hasPhotos: boolean;
   onPickOutput: () => Promise<string | null>;
   onPrepareThumbnails: () => void;
+  onClearCookies: () => Promise<void>;
   onSave: (next: AppConfig) => void;
   onClose: () => void;
 }
@@ -22,6 +24,7 @@ export function SettingsModal({
   hasPhotos,
   onPickOutput,
   onPrepareThumbnails,
+  onClearCookies,
   onSave,
   onClose,
 }: SettingsModalProps) {
@@ -146,6 +149,8 @@ export function SettingsModal({
             )}
           </div>
         </details>
+
+        <AppCare onClearCookies={onClearCookies} />
       </div>
     </Dialog>
   );

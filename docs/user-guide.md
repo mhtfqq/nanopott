@@ -17,7 +17,7 @@ The pictures use sample photos with blurred faces.
 
 ## Start page
 
-Open a photo folder, or continue with one of the last five. Marks you made earlier come back by themselves. You can also open an archive from here.
+Open a photo folder, or continue with one of the last five. Marks you made earlier come back by themselves. You can also open an archive from here. The three dots next to a folder take it off the list; the folder, its photos and your marks stay.
 
 ![Start page with three steps and a list of earlier folders](images/welcome.webp)
 
@@ -44,6 +44,8 @@ Press `Space` to zoom in and move the mouse to look around:
 Press `G` to see many photos at once. Double-click one to open it:
 
 ![Grid of photos with their marks](images/grid.webp)
+
+Press `I` or **Info** at the top right to show or hide everything that is known about the photo: the file, the camera and lens, the exposure, and the GPS position if the camera saved one.
 
 **Refresh** (`F5`) reads the folder again when photos were added or removed. Your marks stay. Files that could not be read are reported.
 
@@ -148,6 +150,10 @@ Finish with this folder and open another one, or clear the marks and search resu
 | **Always write a full copy** | The simplest way. Slower and uses the most space |
 
 Under **More settings** you can change what happens when a name is already taken, the time between similar shots, and the size and quality of small copies.
+
+**Update** asks GitHub for the newest version when you press **Check for updates**, and opens the download page if there is one. NanoPott never checks by itself and does not install anything.
+
+**Clear cookies** logs you out of FotoYu, and of the Google or Apple account you used to log in there. It also closes the FotoYu window.
 
 ## Help and language
 

@@ -135,12 +135,19 @@ impl AppConfig {
 
     /// Puts an opened folder at the top of the recent ones.
     pub fn remember_source(&mut self, dir: &Path) {
-        // Windows paths may differ in upper and lower case only
-        let key = |path: &Path| path.to_string_lossy().to_lowercase();
-        self.recent_dirs.retain(|known| key(known) != key(dir));
+        self.forget_source(dir);
         self.recent_dirs.insert(0, dir.to_path_buf());
         self.recent_dirs.truncate(MAX_RECENT_DIRS);
         self.last_source_dir = Some(dir.to_path_buf());
+    }
+
+    /// Takes a folder off the recent ones. The folder itself and its marks stay.
+    pub fn forget_source(&mut self, dir: &Path) {
+        // Windows paths may differ in upper and lower case only
+        let key = |path: &Path| path.to_string_lossy().to_lowercase();
+        self.recent_dirs.retain(|known| key(known) != key(dir));
+        // An empty list is filled with the last folder when the settings are read
+        self.last_source_dir.take_if(|last| key(last) == key(dir));
     }
 
     pub fn save_to(&self, path: &Path) -> Result<()> {
@@ -161,6 +168,20 @@ mod tests {
         let expected: Vec<PathBuf> = ["B", "f", "e", "d", "c"].map(PathBuf::from).into();
         assert_eq!(config.recent_dirs, expected);
         assert_eq!(config.last_source_dir, Some(PathBuf::from("B")));
+    }
+
+    #[test]
+    fn a_forgotten_folder_does_not_come_back() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("config.json");
+        let mut config = AppConfig::default();
+        config.remember_source(Path::new("old"));
+        config.remember_source(Path::new("new"));
+        config.forget_source(Path::new("NEW"));
+        assert_eq!(config.recent_dirs, [PathBuf::from("old")]);
+        config.forget_source(Path::new("old"));
+        config.save_to(&path).unwrap();
+        assert!(AppConfig::load_from(&path).unwrap().recent_dirs.is_empty());
     }
 
     #[test]

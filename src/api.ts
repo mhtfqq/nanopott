@@ -1,3 +1,4 @@
+import { getVersion } from "@tauri-apps/api/app";
 import { convertFileSrc, invoke, isTauri } from "@tauri-apps/api/core";
 import { listen, type UnlistenFn } from "@tauri-apps/api/event";
 import { open as openDialog, save as saveDialog } from "@tauri-apps/plugin-dialog";
@@ -16,6 +17,7 @@ import type {
   PackOptions,
   PackReport,
   PhotoChoice,
+  PhotoDetails,
   PhotoEntry,
   PhotoUpdateDelta,
   ProgressUpdate,
@@ -72,6 +74,22 @@ export async function subscribeFotoyu(handler: (news: FotoyuNews) => void): Prom
   return listen<FotoyuNews>("nanopott://fotoyu", (event) => handler(event.payload));
 }
 
+export const appVersion = async () => (demo ? "0.0.0" : getVersion());
+
+/** Asks GitHub for the newest version, such as "0.2.0". Nothing about the user is sent. */
+export async function latestVersion(): Promise<string> {
+  const answer = await fetch("https://api.github.com/repos/mhtfqq/nanopott/releases/latest", {
+    credentials: "omit",
+    referrerPolicy: "no-referrer",
+    cache: "no-store",
+    signal: AbortSignal.timeout(15_000),
+  });
+  const { tag_name } = (await answer.json()) as { tag_name?: string };
+  const version = /^v(\d+\.\d+\.\d+)$/.exec(tag_name ?? "")?.[1];
+  if (!version) throw new Error(`No version in the answer (${answer.status})`);
+  return version;
+}
+
 const ARCHIVE_FILTER = [{ name: "NanoPott Archive", extensions: ["npot"] }];
 
 export async function pickFolder(title: string): Promise<string | null> {
@@ -123,6 +141,10 @@ export const launchRequest = () => call<LaunchRequest>("launch_request");
 export const extractLaunchedArchive = () => call<RestoreReport>("extract_launched_archive");
 export const showFolder = (path: string) => call<void>("show_folder", { path });
 export const uploadToFotoyu = (files: string[]) => call<void>("upload_to_fotoyu", { files });
+export const forgetFotoyuLogin = () => call<void>("forget_fotoyu_login");
+export const openDownloadPage = () => call<void>("open_download_page");
+export const forgetRecentDir = (path: string) => call<AppConfig>("forget_recent_dir", { path });
+export const photoDetails = (photoId: number) => call<PhotoDetails>("photo_details", { photoId });
 export const closeApp = () => call<void>("close_app");
 export const fileMenuStatus = () => call<boolean | null>("file_menu_status");
 export const setFileMenu = (enabled: boolean, label: string) => call<boolean | null>("set_file_menu", { enabled, label });
