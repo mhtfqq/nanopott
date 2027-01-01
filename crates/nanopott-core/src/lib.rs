@@ -41,6 +41,7 @@ pub use model::{
     ArchiveSavingsEstimate, BurstGroup, BurstReport, CopyMethod, CullingState, DedupReport,
     DuplicateGroup, PhotoEntry, PhotoFormat, ScanResult,
 };
+pub use mpf::large_preview;
 pub use progress::{CancelToken, ProgressCallback, ProgressUpdate, noop_progress};
 pub use proxy::{
     BatchProxyReport, PreviewSize, ProxyCache, encode_proxy_jpeg, export_batch_proxies,

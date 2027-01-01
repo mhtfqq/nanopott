@@ -1,0 +1,18 @@
+[package]
+name = "nanopott-trial"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish = false
+description = "Measures the face and eye models on real photos. Not part of the app"
+
+[dependencies]
+anyhow = { workspace = true }
+blake3 = { workspace = true }
+clap = { version = "4.5", features = ["derive"] }
+image = { workspace = true }
+nanopott-core = { path = "../nanopott-core" }
+rayon = { workspace = true }
+serde = { workspace = true }
+serde_json = { workspace = true }
+tract-onnx = { version = "0.23.12", default-features = false }

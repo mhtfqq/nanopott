@@ -2,7 +2,7 @@
 
 [← Back to the README](../README.md)
 
-NanoPott is one Rust engine with two front ends: a desktop app and a command-line tool.
+NanoPott is one Rust engine with two front ends: a desktop app and a command-line tool. `nanopott-trial` is not part of either: it measures [small face and eye models](face-models.md).
 
 ```mermaid
 flowchart LR

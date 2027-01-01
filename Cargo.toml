@@ -3,6 +3,7 @@ resolver = "2"
 members = [
     "crates/nanopott-core",
     "crates/nanopott-cli",
+    "crates/nanopott-trial",
     "src-tauri",
 ]
 
@@ -37,4 +38,6 @@ fast_image_resize = { opt-level = 3 }
 image = { opt-level = 3 }
 jpeg-encoder = { opt-level = 3 }
 lepton_jpeg = { opt-level = 3 }
+tract-core = { opt-level = 3 }
+tract-linalg = { opt-level = 3 }
 zune-jpeg = { opt-level = 3 }
