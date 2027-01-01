@@ -10,7 +10,9 @@ use std::path::PathBuf;
 #[derive(Debug, Clone, Copy, PartialEq, Serialize)]
 pub struct PhotoUpdateDelta {
     id: u64,
+    /// The one that decided about the best photo of the group
     sharpness: Option<f32>,
+    judged_by_face: bool,
     highlight_clip_pct: Option<f32>,
     burst_group_id: Option<u32>,
     is_burst_best: bool,
@@ -24,7 +26,8 @@ impl From<&PhotoEntry> for PhotoUpdateDelta {
     fn from(p: &PhotoEntry) -> Self {
         Self {
             id: p.id,
-            sharpness: p.sharpness,
+            sharpness: p.compared_sharpness(),
+            judged_by_face: p.judged_by_face,
             highlight_clip_pct: p.highlight_clip_pct,
             burst_group_id: p.burst_group_id,
             is_burst_best: p.is_burst_best,

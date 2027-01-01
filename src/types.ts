@@ -28,7 +28,9 @@ export interface AppConfig {
 /** What searches, marks and copies change about a photo. */
 export interface PhotoUpdateDelta {
   id: number;
+  /** Of the face or of the middle of the photo, whichever its group was compared by */
   sharpness: number | null;
+  judged_by_face: boolean;
   highlight_clip_pct: number | null;
   burst_group_id: number | null;
   is_burst_best: boolean;

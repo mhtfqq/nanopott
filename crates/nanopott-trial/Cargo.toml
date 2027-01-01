@@ -15,4 +15,3 @@ nanopott-core = { path = "../nanopott-core" }
 rayon = { workspace = true }
 serde = { workspace = true }
 serde_json = { workspace = true }
-tract-onnx = { version = "0.23.12", default-features = false }

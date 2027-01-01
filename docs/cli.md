@@ -103,3 +103,11 @@ nanopott benchmark "D:/Photos/Trip"
 ```
 
 Packs the folder into a temporary archive, verifies it, prints the times and removes the archive.
+
+## licenses
+
+```bash
+nanopott licenses
+```
+
+Prints the licence of the face model that is part of the program.

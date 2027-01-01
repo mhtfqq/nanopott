@@ -72,6 +72,7 @@ function buildDemoPhotos(): PhotoEntry[] {
     aperture: s.f,
     focal_length: s.fl,
     sharpness: s.sharp,
+    judged_by_face: false,
     highlight_clip_pct: s.hi,
     burst_group_id: s.burst,
     is_burst_best: s.best,
@@ -118,6 +119,7 @@ function toDemoDelta(p: PhotoEntry): PhotoUpdateDelta {
   return {
     id: p.id,
     sharpness: p.sharpness,
+    judged_by_face: p.judged_by_face,
     highlight_clip_pct: p.highlight_clip_pct,
     burst_group_id: p.burst_group_id,
     is_burst_best: p.is_burst_best,

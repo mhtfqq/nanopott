@@ -147,3 +147,9 @@ fn analyze_and_copy() {
     assert_eq!(files(&out), 1, "the same photo is not copied twice");
     f.fails(&[&"analyze", &f.path("no such folder")]);
 }
+
+#[test]
+fn the_licence_of_the_face_model_comes_with_the_program() {
+    let text = folders().ok(&[&"licenses"]);
+    assert!(text.contains("YuNet") && text.contains("Permission is hereby granted"));
+}

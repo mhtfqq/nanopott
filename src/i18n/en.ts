@@ -215,6 +215,7 @@ export const en = {
     copyBest: "Copy sharpest, reject the rest",
     copyBestHint: "Keep and copy the sharpest photo, and reject the rest of this group",
     sharpness: "Sharpness",
+    faceSharpness: "Sharpness of the face",
     overexposed: "Too bright",
     overexposedHint: (pct: string) => `${pct}% of the photo is completely white`,
     compareTitle: (id: number) => `Compare: group ${id}`,
@@ -234,7 +235,7 @@ export const en = {
     } as Record<"duplicates" | "similar", string>,
     stepText: {
       duplicates: "Files with the same size are compared completely.",
-      similar: "Photos taken right after each other are compared.",
+      similar: "Photos taken right after each other are compared, by their faces if every photo has one.",
     } as Record<"duplicates" | "similar", string>,
     timeLeft: (seconds: number) =>
       seconds < 60
@@ -468,6 +469,9 @@ export const en = {
     cookiesText:
       "NanoPott stays logged in to FotoYu between uploads. Clearing the cookies logs you out, also of the Google account you used there, and closes the FotoYu window.",
     cookiesClear: "Clear cookies",
+    faceModel: "Face model and its licence",
+    faceModelText:
+      "NanoPott finds faces with YuNet, a small model from OpenCV. It is part of the app and works offline: your photos stay on your computer.",
     cookiesCleared: "Cookies cleared. You log in again at the next upload.",
     cookiesFailed: "The cookies could not be cleared.",
   },

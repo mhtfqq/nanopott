@@ -5,13 +5,17 @@ pub mod codec;
 pub mod config;
 pub mod decoder;
 pub mod dedup;
+#[cfg(test)]
+mod drawn_face;
 pub mod error;
 pub mod exif_meta;
+pub mod faces;
 mod files;
 mod heif;
 mod memory;
 pub mod model;
 mod mpf;
+pub mod network;
 pub mod progress;
 pub mod proxy;
 pub mod reflink_copy;

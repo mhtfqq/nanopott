@@ -1,9 +1,9 @@
 //! Tells open from closed eyes with open-closed-eye-0001 of the Open Model Zoo.
 
-use crate::faces::Face;
-use crate::network::Network;
 use anyhow::Result;
 use image::RgbImage;
+use nanopott_core::faces::Face;
+use nanopott_core::network::Network;
 
 const MODEL: &[u8] = include_bytes!("../models/open-closed-eye-0001.onnx");
 pub const EYE_INPUT: usize = 32;
@@ -14,7 +14,7 @@ pub struct EyeReader(Network);
 
 impl EyeReader {
     pub fn new() -> Result<Self> {
-        Network::load(MODEL, [1, 3, EYE_INPUT, EYE_INPUT]).map(Self)
+        Ok(Self(Network::load(MODEL, [1, 3, EYE_INPUT, EYE_INPUT])?))
     }
 
     /// How sure the model is that the eye is open, from 0 to 1. This is its second output: the
@@ -88,4 +88,33 @@ fn bilinear(img: &RgbImage, x: f32, y: f32) -> [f32; 3] {
         let bottom = at(x0, y1) * (1.0 - fx) + at(x1, y1) * fx;
         top * (1.0 - fy) + bottom * fy
     })
+}
+
+#[cfg(test)]
+#[path = "../../nanopott-core/src/drawn_face.rs"]
+mod drawn_face;
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use drawn_face::drawn_face;
+    use nanopott_core::faces::FaceFinder;
+
+    #[test]
+    fn open_eyes_are_read_as_open() {
+        let img = drawn_face(640, 448, 400.0, 230.0, 110.0);
+        let face = FaceFinder::default().find(&img, 0.5).unwrap()[0];
+        let reader = EyeReader::new().unwrap();
+        for eye in [0, 1] {
+            let cut = cut_eye(&img, &face, eye, 1.1).unwrap();
+            assert!(reader.openness(&cut).unwrap() > 0.9);
+        }
+        // An eye at the edge is not complete: nothing is claimed about it
+        let at_the_edge = image::imageops::crop_imm(&img, 360, 0, 280, 448).to_image();
+        let moved = Face {
+            eyes: face.eyes.map(|[x, y]| [x - 360.0, y]),
+            ..face
+        };
+        assert!(cut_eye(&at_the_edge, &moved, 0, 1.1).is_none());
+    }
 }

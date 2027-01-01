@@ -1,16 +1,14 @@
 //! Measures how well small face and eye models work on real photos. Only reads the photos.
 
 mod eyes;
-mod faces;
 mod labels;
-mod network;
 
 use anyhow::{Context, Result};
 use clap::{Parser, Subcommand, ValueEnum};
 use eyes::{EyeReader, cut_eye, eye_distance};
-use faces::{Face, FaceFinder};
 use image::DynamicImage;
 use nanopott_core::decoder::{apply_exif_orientation, resize_longest_edge};
+use nanopott_core::faces::{Face, FaceFinder};
 use nanopott_core::{
     AppConfig, Damage, PhotoEntry, decode_photo_resized, detect_bursts, detect_exact_duplicates,
     large_preview, scan_folder,

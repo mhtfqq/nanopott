@@ -215,6 +215,7 @@ export const id: Text = {
     copyBest: "Salin yang paling tajam, tolak sisanya",
     copyBestHint: "Pilih dan salin foto paling tajam, lalu tolak sisanya di kelompok ini",
     sharpness: "Ketajaman",
+    faceSharpness: "Ketajaman wajah",
     overexposed: "Terlalu terang",
     overexposedHint: (pct) => `${pct}% bagian foto putih polos`,
     compareTitle: (n) => `Bandingkan: kelompok ${n}`,
@@ -231,7 +232,7 @@ export const id: Text = {
     },
     stepText: {
       duplicates: "File yang ukurannya sama dibandingkan seluruh isinya.",
-      similar: "Foto yang diambil beruntun dibandingkan satu per satu.",
+      similar: "Foto yang diambil beruntun dibandingkan, lewat wajahnya jika semua foto punya wajah.",
     },
     timeLeft: (seconds) =>
       seconds < 60
@@ -465,6 +466,9 @@ export const id: Text = {
     cookiesText:
       "NanoPott tetap login ke FotoYu untuk unggahan berikutnya. Membersihkan cookie membuat Anda logout, juga dari akun Google yang dipakai di sana, dan menutup jendela FotoYu.",
     cookiesClear: "Bersihkan cookie",
+    faceModel: "Model wajah dan lisensinya",
+    faceModelText:
+      "NanoPott menemukan wajah dengan YuNet, model kecil dari OpenCV. Model ini ada di dalam aplikasi dan bekerja tanpa internet: foto Anda tetap di komputer Anda.",
     cookiesCleared: "Cookie sudah dibersihkan. Anda perlu login lagi saat mengunggah berikutnya.",
     cookiesFailed: "Cookie tidak bisa dibersihkan.",
   },

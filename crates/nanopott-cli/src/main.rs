@@ -84,6 +84,8 @@ enum Commands {
         #[arg(long, default_value_t = false)]
         keepers_only: bool,
     },
+    /// Show the licence of the face model that is part of this program
+    Licenses,
     /// Run a full end-to-end throughput & compression benchmark on a photo folder
     Benchmark {
         source: PathBuf,
@@ -197,6 +199,10 @@ fn main() -> Result<()> {
                 rec.source_path.display(),
                 rec.dest_path.display()
             );
+        }
+        Commands::Licenses => {
+            println!("Face model YuNet (face_detection_yunet_2023mar.onnx)\n");
+            println!("{}", nanopott_core::faces::MODEL_LICENSE.trim_end());
         }
         Commands::Probe {
             source_dir,

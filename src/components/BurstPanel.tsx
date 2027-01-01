@@ -352,7 +352,7 @@ function Sharpness({ photo, best }: { photo: PhotoEntry; best: PhotoEntry }) {
         {photo.file_name}
       </div>
       <div className="flex items-center gap-2 text-zinc-400">
-        <span>{t.sharpness}</span>
+        <span>{photo.judged_by_face ? t.faceSharpness : t.sharpness}</span>
         <span className="flex-1 h-1.5 rounded-full bg-zinc-800 overflow-hidden">
           <span
             style={{ width: `${pct}%` }}

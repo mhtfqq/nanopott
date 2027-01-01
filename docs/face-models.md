@@ -1,10 +1,25 @@
-# Trial: small face and eye models
+# Small face and eye models
 
 [← Back to the README](../README.md)
 
-NanoPott picks the best photo of a series by the sharpness of the middle 60% of the picture. A blurred face, or one near the edge, can win. This trial asks whether two small models that run offline can help. **Nothing in the app uses them yet.**
+NanoPott used to pick the best photo of a series by the sharpness of the middle 60% of the picture. A blurred face, or one near the edge, could win. Two small models that run offline were tried against this.
 
-The code is in `crates/nanopott-trial`, which is not part of a release.
+- **Faces: in use.** If every photo of a group has a face, the sharpness of the largest face decides. See `faces` in `crates/nanopott-core`.
+- **Eyes: not in use.** The code is in `crates/nanopott-trial`, which is not part of a release.
+
+## Before and after
+
+One person chose the best photo of 75 series (436 photos) without seeing the choice of the app.
+
+| | Before | Now |
+| :-- | --: | --: |
+| Same choice as the person | 18 of 75 (24%, 95% interval 16-35%) | 20 of 75 (27%, 18-38%) |
+| A random choice would have | 30% | 30% |
+| Search, per 100 photos | 3.0 s | 5.2 s |
+| A photo still wins after its face was blurred, 76 series | 4-5% | 0% |
+| Score that is lost when a small face is blurred, 15 photos of runners | 5-7% | 67-91% |
+
+**The sharpest photo is not the one this person likes best.** Nearly all faces in these series are sharp, so the person chose by expression, eyes and pose. Five ways to measure sharpness, each at three sizes, were compared; none was clearly better than chance. What the change does is the last two rows: a blurred face no longer wins. The blur was made by a program, because these series have no such mistakes, and those two rows were measured with the same formula in OpenCV, not with the app. One such pair was also checked in the app itself.
 
 ## Result
 
@@ -12,9 +27,9 @@ The code is in `crates/nanopott-trial`, which is not part of a release.
 | :-- | :-- |
 | Do both models run in pure Rust? | Yes, with `tract` 0.23.12. `ort` was not needed and not tried |
 | Are the results right? | Same as OpenCV 5.0 and ONNX Runtime 1.28 on 57 photos: same number of faces, boxes within 0.001 px, eye values within 0.000003 |
-| Is the 1024 px picture that the app already scores enough? | Yes for finding faces and reading eyes on the photos tried. Not measured yet for the sharpness of a face |
-| Is the eye model good enough? | For a warning, perhaps. It misses many closed eyes, see below |
-| What does it cost? | About 2 s per 100 photos, about 110 MB of memory, and 25 MB more program size |
+| Is the 1024 px picture that the app already scores enough? | Yes, for finding faces, for their sharpness and for reading eyes, on the photos tried |
+| Is the eye model good enough? | Not yet. It misses most closed eyes, see below |
+| What does it cost? | About 2 s per 100 photos, about 110 MB of memory, and about 16 MB more program size |
 
 ## Models
 
@@ -60,20 +75,23 @@ One judge, the author of the trial, looked at the eye pictures: 28 photos with c
 | 0.8 | 12 of 28 | 12 of 389 |
 | **1.1** | **16 of 28** | **3 of 389** |
 
+With the labels of the person who chose the photos, the result is worse: 12 of 40 photos with closed eyes found, and 9 false alarms in 403. Looking down was not always counted as closed.
+
 A photo counts as closed when both eyes are below 0.5. Here the faces were searched at 1024 px. Searching at 640 px places the eyes less exactly: 12 of 27 found and 4 of 368 false alarms, against 16 of 27 and 2 of 368 at 1024 px on the same photos. Wider pictures (1.4 and 1.7) were not better. Averaging with the mirrored eye looked promising and belongs to the stage that adds the warning.
 
 ### Program size
 
-Command line for Windows with everything linked in:
+Windows, everything linked in:
 
 | | Program | Zipped |
 | :-- | --: | --: |
-| Without models | 8.8 MB | 2.4 MB |
-| With `tract` and both models | 33.6 MB | 10.2 MB |
-| Without models, link-time optimisation | 5.2 MB | 1.9 MB |
-| With `tract` and both models, link-time optimisation | 31.2 MB | 10.7 MB |
+| Command line, without models | 8.8 MB | 2.4 MB |
+| Command line, with `tract` and both models | 33.6 MB | 10.2 MB |
+| The same, `tract` built for size | 24.9 MB | 7.5 MB |
+| Desktop app 0.4.0 | 18.8 MB | |
+| Desktop app with the face model, `tract` built for size | 34.4 MB | |
 
-The models are only 0.28 MB of that; the rest is `tract`. Link-time optimisation does not help and needed 19 minutes to build. YuNet uses eight kinds of operations, so a small engine of our own is possible. It would be more code to maintain. Only `network.rs` would have to change.
+The models are only 0.28 MB of that; the rest is `tract`. Building it for size is set in `Cargo.toml` and does not slow down the search for faces (87 and 89 ms), because the fast loops are in `tract-linalg`, which is built for speed. Link-time optimisation hardly helped and took 19 minutes. YuNet uses eight kinds of operations, so a small engine of our own could save most of the rest. It would be more code to maintain. Only `network.rs` would have to change.
 
 ## Run it again
 
@@ -87,7 +105,8 @@ cargo run --release -p nanopott-trial -- compare --labels nanopott-labels.json
 
 ## Not tested
 
-- The choice of the app against the choice of a person: the labels do not exist yet.
+- Real series in which a face is blurred or near the edge.
+- Groups in which the largest face is not the same person in every photo.
 - macOS: neither speed nor results.
 - Sunglasses, headscarves, groups, side faces, and adults in general.
-- Whether the memory limit of the app holds. The trial does not count the memory of the models.
+- Computers with little memory. Each search for faces reserves 24 MB of the shared memory budget.

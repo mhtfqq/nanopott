@@ -32,6 +32,9 @@ pub enum NanopottError {
     #[error("'{0}' already exists and is not replaced. Choose another name")]
     AlreadyExists(PathBuf),
 
+    #[error("Model error: {0}")]
+    Model(String),
+
     #[error("Operation was cancelled")]
     Cancelled,
 }
