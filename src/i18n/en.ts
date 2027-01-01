@@ -91,6 +91,8 @@ export const en = {
     shortcuts: "Keyboard shortcuts",
     keys: [
       ["← →", "Previous / next photo"],
+      ["↑ ↓", "One row up / down among many photos"],
+      ["Ctrl+F", "Search for file names, separated by commas"],
       ["K", "Keep"],
       ["X", "Reject"],
       ["U", "Remove the mark"],
@@ -171,6 +173,13 @@ export const en = {
     nothing: "This file has no information from the camera.",
     unreadable: "This file could not be read. It may have been moved.",
   },
+  nameSearch: {
+    label: "Search for file names",
+    placeholder: "File name. Separate several names with commas: DCIM12, DCIM13",
+    found: (count: number) => `${num(count)} found`,
+    none: "No photo with this name here. Check the name, or choose another filter below.",
+    close: "Close the search (Esc)",
+  },
   footer: {
     show: "Show:",
     all: "All",
@@ -182,6 +191,8 @@ export const en = {
     duplicates: "Duplicates",
     undo: "Undo copy",
     undoHint: "Undo the last copy (Ctrl+Z)",
+    find: "Search",
+    findHint: "Search for file names (Ctrl+F)",
     grid: "Many photos",
     single: "One photo",
   },

@@ -1,7 +1,8 @@
-import { memo, useEffect, useRef } from "react";
+import { memo, useCallback, useEffect, useRef } from "react";
 import { useVirtualizer } from "@tanstack/react-virtual";
 import { Check, CopySimple, Crown, Export, StackSimple, X } from "@phosphor-icons/react";
 import { photoImageUrl } from "../api";
+import { GRID_COLUMNS } from "../photos";
 import type { PhotoEntry } from "../types";
 import { useText } from "../i18n";
 import { formatBytes } from "../utils";
@@ -124,7 +125,8 @@ function VirtualizedContactSheet({
   onSelect: (id: number) => void;
   onDoubleClickPhoto?: (id: number) => void;
 }) {
-  const columns = 6;
+  const columns = GRID_COLUMNS;
+  const activeId = photos[activeIndex]?.id;
   const rowCount = Math.ceil(photos.length / columns);
 
   const virtualizer = useVirtualizer({
@@ -132,12 +134,34 @@ function VirtualizedContactSheet({
     getScrollElement: () => parentRef.current,
     estimateSize: () => 204,
     overscan: 4,
+    paddingStart: 16,
+    paddingEnd: 4,
+    scrollPaddingStart: 16,
+    scrollPaddingEnd: 4,
   });
+
+  // The list follows the photo, except after a click: if it moved then, the second click of a
+  // double-click would hit another photo.
+  const clickedId = useRef<number | null>(null);
+  const select = useCallback(
+    (id: number) => {
+      clickedId.current = id;
+      onSelect(id);
+    },
+    [onSelect],
+  );
+  useEffect(() => {
+    const clicked = clickedId.current === activeId;
+    clickedId.current = null;
+    if (activeIndex >= 0 && !clicked) {
+      virtualizer.scrollToIndex(Math.floor(activeIndex / columns), { align: "auto" });
+    }
+  }, [activeIndex, activeId, columns, virtualizer]);
 
   return (
     <div
       ref={parentRef}
-      className="flex-1 min-h-0 overflow-y-auto bg-[#09090B] p-4"
+      className="flex-1 min-h-0 overflow-y-auto bg-[#09090B] px-4"
     >
       <div
         style={{
@@ -168,7 +192,7 @@ function VirtualizedContactSheet({
                   photo={photo}
                   selected={startIdx + column === activeIndex}
                   compact={false}
-                  onSelect={onSelect}
+                  onSelect={select}
                   onDoubleClick={onDoubleClickPhoto}
                 />
               ))}

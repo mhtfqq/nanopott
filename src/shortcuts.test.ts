@@ -26,6 +26,14 @@ it("does nothing to photos while another page is open", () => {
   expect(press("1", {}, { tab: "archive" })).toEqual({ kind: "tab", tab: "cull" });
 });
 
+it("searches from the photos and from the search field, but not on other pages", () => {
+  expect(press("f", { ctrlKey: true })).toEqual({ kind: "find" });
+  expect(press("F", { metaKey: true }, { isTyping: true })).toEqual({ kind: "find" });
+  expect(press("f", { ctrlKey: true }, { tab: "archive" })).toBeNull();
+  expect(press("ArrowDown")).toEqual({ kind: "down" });
+  expect(press("ArrowDown", {}, { isTyping: true })).toBeNull();
+});
+
 it("leaves typing and system shortcuts alone", () => {
   expect(press("k", {}, { isTyping: true })).toBeNull();
   expect(press("z", { ctrlKey: true }, { isTyping: true })).toBeNull();

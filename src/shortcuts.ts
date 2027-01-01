@@ -2,6 +2,7 @@ import type { CullingState, WorkspaceTab } from "./types";
 
 export type Shortcut =
   | { kind: "refresh" | "undo" | "previous" | "next" | "copy" | "zoom" | "grid" | "info" }
+  | { kind: "up" | "down" | "find" | "close_search" }
   | { kind: "tab"; tab: WorkspaceTab }
   /** Sets the mark, or takes it away when the photo already has it. */
   | { kind: "toggle"; mark: CullingState }
@@ -21,6 +22,9 @@ const TABS: Record<string, WorkspaceTab> = {
 const PHOTO_KEYS: Record<string, Shortcut> = {
   arrowright: { kind: "next" },
   arrowleft: { kind: "previous" },
+  arrowup: { kind: "up" },
+  arrowdown: { kind: "down" },
+  escape: { kind: "close_search" },
   m: { kind: "copy" },
   k: { kind: "toggle", mark: "keeper" },
   x: { kind: "toggle", mark: "reject" },
@@ -38,6 +42,8 @@ export function shortcutFor(
   const command = e.ctrlKey || e.metaKey;
   // Without this the web view reloads the whole page and forgets the open folder
   if (key === "f5" || (command && key === "r")) return { kind: "refresh" };
+  // Also from the search field itself, where it selects the text
+  if (command && key === "f" && tab === "cull") return { kind: "find" };
   if (isTyping) return null;
 
   // Holding a key down steps through the photos, but must not mark, copy or undo again and again

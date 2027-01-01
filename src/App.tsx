@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import {
   cancelActiveOperation,
   closeFolder,
@@ -21,7 +21,8 @@ import { BurstPanel } from "./components/BurstPanel";
 import { DuplicatesPanel } from "./components/DuplicatesPanel";
 import { FilmstripGrid } from "./components/FilmstripGrid";
 import { HelpDialog } from "./components/HelpDialog";
-import { LoupeViewer } from "./components/LoupeViewer";
+import { LoupeViewer, NoPhotos } from "./components/LoupeViewer";
+import { NameSearch } from "./components/NameSearch";
 import { ProgressBanner } from "./components/ProgressBanner";
 import { SearchDialog } from "./components/SearchDialog";
 import { SettingsModal } from "./components/SettingsModal";
@@ -40,7 +41,7 @@ import { useStable } from "./hooks/useStable";
 import { useTasks } from "./hooks/useTasks";
 import { setLanguage, text } from "./i18n";
 import { language } from "./i18n/language";
-import { compareFolders } from "./photos";
+import { compareFolders, indexInNextRow } from "./photos";
 import { shortcutFor } from "./shortcuts";
 import type {
   AppConfig,
@@ -262,10 +263,24 @@ export default function App({ archiveToOpen }: { archiveToOpen: string | null })
     };
   }, [sourceDir, config.output_dir]);
 
-  const step = (delta: number) => {
+  const goTo = (index: number) => {
     if (shown.length === 0) return;
-    library.setActiveId(shown[Math.max(0, Math.min(shown.length - 1, activeIndex + delta))].id);
+    library.setActiveId(shown[Math.max(0, Math.min(shown.length - 1, index))].id);
     setZoomed(false);
+  };
+  const step = (delta: number) => goTo(activeIndex + delta);
+  const stepRow = (direction: 1 | -1) =>
+    goTo(indexInNextRow(activeIndex, shown.length, direction));
+
+  const searchInput = useRef<HTMLInputElement>(null);
+  const openNameSearch = () => {
+    if (library.nameQuery === null) library.searchName("");
+    else searchInput.current?.select();
+  };
+  const closeNameSearch = () => {
+    // Stay on the photo that was found
+    if (activePhoto) library.setActiveId(activePhoto.id);
+    library.searchName(null);
   };
   const markActive = (state: CullingState) => {
     if (activePhoto) void marks.mark(activePhoto.id, state);
@@ -287,8 +302,17 @@ export default function App({ archiveToOpen }: { archiveToOpen: string | null })
 
   const onKeyDown = useStable((e: KeyboardEvent) => {
     const shortcut = shortcutFor(e, { tab: activeTab, isTyping: isTypingIn(e.target) });
-    if (!shortcut || (shortcut.kind === "zoom" && (gridMode || !activePhoto))) return;
+    if (!shortcut) return;
+    const { kind } = shortcut;
+    if (kind === "zoom" && (gridMode || !activePhoto)) return;
+    if ((kind === "up" || kind === "down") && !gridMode) return;
+    if (kind === "find" && photos.length === 0) return;
+    if (kind === "close_search" && library.nameQuery === null) return;
     e.preventDefault();
+    // A photo that was clicked before must not react to Space or Enter after the arrows moved on
+    if (gridMode && e.key.startsWith("Arrow") && document.activeElement instanceof HTMLElement) {
+      document.activeElement.blur();
+    }
     switch (shortcut.kind) {
       case "refresh":
         return refresh();
@@ -300,6 +324,14 @@ export default function App({ archiveToOpen }: { archiveToOpen: string | null })
         return step(1);
       case "previous":
         return step(-1);
+      case "up":
+        return stepRow(-1);
+      case "down":
+        return stepRow(1);
+      case "find":
+        return openNameSearch();
+      case "close_search":
+        return closeNameSearch();
       case "copy":
         return copyActive();
       case "toggle":
@@ -344,9 +376,11 @@ export default function App({ archiveToOpen }: { archiveToOpen: string | null })
     setGridMode(false);
   });
   const onToggleGrid = useStable(toggleGrid);
+  const onFindName = useStable(openNameSearch);
   const onUndo = useStable(() => void marks.undo());
   const onShowPhoto = useStable((id: number) => {
     library.setFilter("all");
+    library.searchName(null);
     library.setActiveId(id);
     setGridMode(false);
     setActiveTab("cull");
@@ -398,7 +432,18 @@ export default function App({ archiveToOpen }: { archiveToOpen: string | null })
         <main className="flex-1 min-h-0 flex flex-col overflow-hidden">
           {activeTab === "cull" && (
             <>
-              {gridMode ? (
+              {library.nameQuery !== null && (
+                <NameSearch
+                  query={library.nameQuery}
+                  found={shown.length}
+                  input={searchInput}
+                  onChange={library.searchName}
+                  onClose={closeNameSearch}
+                />
+              )}
+              {!activePhoto ? (
+                <NoPhotos searching={Boolean(library.nameQuery?.trim())} />
+              ) : gridMode ? (
                 <FilmstripGrid
                   photos={shown}
                   activeIndex={activeIndex}
@@ -437,6 +482,7 @@ export default function App({ archiveToOpen }: { archiveToOpen: string | null })
                 gridMode={gridMode}
                 undoCount={marks.undoCount}
                 onFilterChange={library.setFilter}
+                onFind={onFindName}
                 onToggleGrid={onToggleGrid}
                 onUndo={onUndo}
               />

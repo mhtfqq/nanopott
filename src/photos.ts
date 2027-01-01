@@ -98,6 +98,49 @@ export function updatePhotos(library: Library, updates: PhotoUpdate[]): Library 
   return { ...library, photos, counts: sameGroups ? counts : countPhotos(photos) };
 }
 
+/**
+ * Photos whose file name contains one of the names, which are separated by commas. A name that is
+ * complete, with or without its ending, finds only that file: "IMG_12" does not bring "IMG_120".
+ */
+export function findByName(photos: PhotoEntry[], query: string): PhotoEntry[] {
+  const terms = query
+    .toLowerCase()
+    .replace(/^\s*\[(.*)\]\s*$/, "$1")
+    .split(",")
+    .map((term) => term.trim())
+    .filter(Boolean);
+  if (terms.length === 0) return photos;
+
+  const names = photos.map((p) => p.file_name.toLowerCase());
+  const withoutEnding = (name: string) => name.replace(/\.[^.]*$/, "");
+  const wanted = new Set(terms);
+  const complete = new Set<string>();
+  for (const name of names) {
+    for (const form of [name, withoutEnding(name)]) if (wanted.has(form)) complete.add(form);
+  }
+  const parts = [...wanted].filter((term) => !complete.has(term));
+  return photos.filter((_, i) => {
+    const name = names[i];
+    return (
+      complete.has(name) ||
+      complete.has(withoutEnding(name)) ||
+      parts.some((part) => name.includes(part))
+    );
+  });
+}
+
+export const GRID_COLUMNS = 6;
+
+/** The photo above or below another one in the grid; the same one at the edge. */
+export function indexInNextRow(index: number, total: number, direction: 1 | -1): number {
+  const target = index + direction * GRID_COLUMNS;
+  if (target < 0) return index;
+  if (target < total) return target;
+  // The last row can be shorter than the one above it
+  const rowOf = (i: number) => Math.floor(i / GRID_COLUMNS);
+  return rowOf(index) < rowOf(total - 1) ? total - 1 : index;
+}
+
 /** How many photos came and went between two readings of a folder. */
 export function compareFolders(before: PhotoEntry[], after: PhotoEntry[]) {
   const old = new Set(before.map((p) => p.rel_path));

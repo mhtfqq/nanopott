@@ -221,3 +221,39 @@ it("compares versions as numbers", () => {
   expect(isNewer("0.2.0", "0.2.0")).toBe(false);
   expect(isNewer("0.1.9", "0.2.0")).toBe(false);
 });
+
+it("moves by rows among many photos, and not when one photo is shown", async () => {
+  await openSampleFolder();
+  const mark = vi.spyOn(api, "setPhotoCulling");
+  mark.mockClear();
+  await user.keyboard("{ArrowDown}k");
+  await waitFor(() => expect(count("kept")).toBe(1));
+  await user.keyboard("g{ArrowDown}{ArrowDown}{ArrowUp}k");
+  await waitFor(() => expect(count("kept")).toBe(2));
+  const [[first], [second]] = mark.mock.calls.map(([ids]) => ids);
+  expect(second - first).toBe(6);
+});
+
+it("searches for several file names and stays on the photo that was found", async () => {
+  await openSampleFolder();
+  const names = (await api.scanSourceFolder("D:/x")).photos.map((p) => p.file_name);
+  await user.keyboard("{Control>}f{/Control}");
+  const field = screen.getByRole("textbox", { name: text().nameSearch.label });
+  await user.type(field, `${names[9]}, ${names[4]}`);
+  expect(screen.getByText(text().nameSearch.found(2))).toBeTruthy();
+  expect(count("kept")).toBe(0);
+  await user.keyboard("{Enter}{ArrowRight}");
+  expect(screen.getByText(text().viewer.of(2, 2))).toBeTruthy();
+  await user.keyboard("{Escape}");
+  expect(screen.queryByRole("textbox", { name: text().nameSearch.label })).toBeNull();
+  expect(screen.getByText(text().viewer.of(10, 16))).toBeTruthy();
+});
+
+it("says when no file has the name", async () => {
+  await openSampleFolder();
+  await user.click(screen.getByRole("button", { name: /^Search/ }));
+  await user.keyboard("nothing like this");
+  expect(screen.getByText(text().nameSearch.none)).toBeTruthy();
+  await user.keyboard("{Escape}");
+  expect(screen.getByText(text().viewer.of(1, 16))).toBeTruthy();
+});

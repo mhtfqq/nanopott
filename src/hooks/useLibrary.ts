@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { PHOTO_FILTERS, EMPTY_LIBRARY, createLibrary, updatePhotos } from "../photos";
+import { PHOTO_FILTERS, EMPTY_LIBRARY, createLibrary, findByName, updatePhotos } from "../photos";
 import type { PhotoUpdate } from "../photos";
 import type { PhotoEntry, PhotoFilter, ScanResult } from "../types";
 
@@ -12,11 +12,14 @@ export function useLibrary() {
   const [library, setLibrary] = useState(EMPTY_LIBRARY);
   const [activeId, setActiveId] = useState<number | null>(null);
   const [filter, setFilter] = useState<PhotoFilter>("all");
+  /** What is typed into the search for file names; `null` while it is closed. */
+  const [nameQuery, setNameQuery] = useState<string | null>(null);
   const { photos, indexById, counts } = library;
 
+  const named = useMemo(() => findByName(photos, nameQuery ?? ""), [photos, nameQuery]);
   const shown = useMemo(
-    () => (filter === "all" ? photos : photos.filter(PHOTO_FILTERS[filter])),
-    [photos, filter],
+    () => (filter === "all" ? named : named.filter(PHOTO_FILTERS[filter])),
+    [named, filter],
   );
 
   // When the active photo leaves the filtered list (for example after marking it under
@@ -41,6 +44,12 @@ export function useLibrary() {
     [shown, activeIndex],
   );
 
+  const searchName = useCallback((query: string | null) => {
+    // Start with the first photo that is found
+    lastIndex.current = 0;
+    setNameQuery(query);
+  }, []);
+
   const update = useCallback(
     (updates: PhotoUpdate[]) => setLibrary((current) => updatePhotos(current, updates)),
     [],
@@ -63,6 +72,7 @@ export function useLibrary() {
     setLibrary(scan ? createLibrary(scan.photos) : EMPTY_LIBRARY);
     setActiveId(scan?.photos[0]?.id ?? null);
     setFilter("all");
+    setNameQuery(null);
   }, []);
 
   /** Shows the same folder after it was read again, and stays on the same file. */
@@ -87,6 +97,8 @@ export function useLibrary() {
     counts,
     filter,
     setFilter,
+    nameQuery,
+    searchName,
     shown,
     activeIndex,
     activePhoto: activeIndex >= 0 ? shown[activeIndex] : null,

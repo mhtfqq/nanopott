@@ -21,7 +21,7 @@ import { PhotoInfo } from "./PhotoInfo";
 import { formatBytes, formatTimestamp } from "../utils";
 
 interface LoupeViewerProps {
-  photo: PhotoEntry | null;
+  photo: PhotoEntry;
   neighbors: PhotoEntry[];
   indexInView: number;
   totalInView: number;
@@ -34,6 +34,17 @@ interface LoupeViewerProps {
   onNext: () => void;
   onCopyM: () => void;
   onSetCulling: (state: CullingState) => void;
+}
+
+/** Shown when the filter or the search leaves nothing. */
+export function NoPhotos({ searching }: { searching: boolean }) {
+  const t = useText();
+  return (
+    <div className="flex-1 flex flex-col items-center justify-center text-zinc-400 gap-3">
+      <Images size={44} weight="thin" aria-hidden="true" />
+      <p className="text-sm">{searching ? t.nameSearch.none : t.viewer.empty}</p>
+    </div>
+  );
 }
 
 export const LoupeViewer = memo(function LoupeViewer({
@@ -60,13 +71,13 @@ export const LoupeViewer = memo(function LoupeViewer({
   useEffect(() => {
     setPanOrigin({ x: 50, y: 50 });
     setFailed(false);
-  }, [photo?.id, zoomed]);
+  }, [photo.id, zoomed]);
 
   // Scale at which one photo pixel covers one screen pixel; small photos are never shrunk
   const measure = (e: SyntheticEvent<HTMLImageElement>) => {
     setFailed(false);
     const img = e.currentTarget;
-    const pixels = Math.max(photo?.width ?? 0, img.naturalWidth);
+    const pixels = Math.max(photo.width ?? 0, img.naturalWidth);
     if (img.offsetWidth > 0) {
       setPixelScale(Math.max(1, pixels / (img.offsetWidth * window.devicePixelRatio)));
     }
@@ -79,15 +90,6 @@ export const LoupeViewer = memo(function LoupeViewer({
     const y = Math.max(0, Math.min(100, ((e.clientY - rect.top) / rect.height) * 100));
     setPanOrigin({ x, y });
   };
-
-  if (!photo) {
-    return (
-      <div className="flex-1 flex flex-col items-center justify-center text-zinc-400 gap-3">
-        <Images size={44} weight="thin" aria-hidden="true" />
-        <p className="text-sm">{t.viewer.empty}</p>
-      </div>
-    );
-  }
 
   const imageSrc = photoImageUrl(photo, zoomed ? "full" : "preview");
   const exifParts = [

@@ -5,6 +5,8 @@ import {
   countPhotos,
   createLibrary,
   duplicateGroups,
+  findByName,
+  indexInNextRow,
   updatePhotos,
   type PhotoUpdate,
 } from "./photos";
@@ -81,4 +83,33 @@ it("tells how many photos came and went", () => {
     added: 2,
     removed: 1,
   });
+});
+
+describe("findByName", () => {
+  const files = ["DCIM12.JPG", "DCIM120.JPG", "DCIM13.jpg", "DCIM13_001.jpg", "Budi, lari.heic"];
+  const list = files.map((file_name, id) => testPhoto(id, { file_name }));
+  const find = (query: string) => findByName(list, query).map((p) => p.file_name);
+
+  it("finds several complete names and nothing that only starts like them", () => {
+    expect(find("DCIM12, DCIM13")).toEqual(["DCIM12.JPG", "DCIM13.jpg"]);
+    expect(find(" [dcim13.JPG,dcim12] ")).toEqual(["DCIM12.JPG", "DCIM13.jpg"]);
+  });
+
+  it("finds parts of names, also next to a complete one", () => {
+    expect(find("13")).toEqual(["DCIM13.jpg", "DCIM13_001.jpg"]);
+    expect(find("dcim12, _00")).toEqual(["DCIM12.JPG", "DCIM13_001.jpg"]);
+    expect(find("DCIM99")).toEqual([]);
+  });
+
+  it("changes nothing while no name is given", () => {
+    for (const query of ["", "  ", " , ,", "[]"]) expect(findByName(list, query)).toBe(list);
+  });
+});
+
+it("moves between rows of six and stops at the edges", () => {
+  expect(indexInNextRow(1, 15, 1)).toBe(7);
+  expect(indexInNextRow(7, 15, -1)).toBe(1);
+  expect(indexInNextRow(1, 15, -1)).toBe(1);
+  expect(indexInNextRow(11, 15, 1)).toBe(14);
+  expect(indexInNextRow(13, 15, 1)).toBe(13);
 });

@@ -1,5 +1,5 @@
 import { memo } from "react";
-import { ArrowCounterClockwise, GridFour, Square } from "@phosphor-icons/react";
+import { ArrowCounterClockwise, GridFour, MagnifyingGlass, Square } from "@phosphor-icons/react";
 import { locale, useText } from "../i18n";
 import type { PhotoFilter } from "../types";
 import { Button } from "./ui";
@@ -10,6 +10,7 @@ interface StatusFooterProps {
   gridMode: boolean;
   undoCount: number;
   onFilterChange: (f: PhotoFilter) => void;
+  onFind: () => void;
   onToggleGrid: () => void;
   onUndo: () => void;
 }
@@ -22,6 +23,7 @@ export const StatusFooter = memo(function StatusFooter({
   gridMode,
   undoCount,
   onFilterChange,
+  onFind,
   onToggleGrid,
   onUndo,
 }: StatusFooterProps) {
@@ -63,6 +65,12 @@ export const StatusFooter = memo(function StatusFooter({
             {t.undo}
           </Button>
         )}
+        <Button size="sm" icon={MagnifyingGlass} title={t.findHint} onClick={onFind}>
+          {t.find}
+          <span className="hidden xl:inline">
+            <span className="kbd-cap">Ctrl+F</span>
+          </span>
+        </Button>
         <Button size="sm" icon={gridMode ? Square : GridFour} onClick={onToggleGrid}>
           {gridMode ? t.single : t.grid}
           <span className="kbd-cap">G</span>

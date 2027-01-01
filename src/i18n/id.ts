@@ -91,6 +91,8 @@ export const id: Text = {
     shortcuts: "Tombol keyboard",
     keys: [
       ["← →", "Foto sebelumnya / berikutnya"],
+      ["↑ ↓", "Naik / turun satu baris di tampilan banyak foto"],
+      ["Ctrl+F", "Cari nama file, pisahkan dengan koma"],
       ["K", "Pilih"],
       ["X", "Tolak"],
       ["U", "Hapus tanda"],
@@ -171,6 +173,13 @@ export const id: Text = {
     nothing: "File ini tidak menyimpan informasi kamera.",
     unreadable: "File ini tidak bisa dibaca. Mungkin sudah dipindahkan.",
   },
+  nameSearch: {
+    label: "Cari nama file",
+    placeholder: "Nama file. Pisahkan beberapa nama dengan koma: DCIM12, DCIM13",
+    found: (count) => `${num(count)} ditemukan`,
+    none: "Tidak ada foto dengan nama ini. Periksa namanya, atau pilih saringan lain di bawah.",
+    close: "Tutup pencarian (Esc)",
+  },
   footer: {
     show: "Tampilkan:",
     all: "Semua",
@@ -184,6 +193,8 @@ export const id: Text = {
     undoHint: "Batalkan salinan terakhir (Ctrl+Z)",
     grid: "Banyak foto",
     single: "Satu foto",
+    find: "Cari",
+    findHint: "Cari nama file (Ctrl+F)",
   },
   bursts: {
     title: "Foto mirip",

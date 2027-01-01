@@ -28,6 +28,7 @@ Look at one photo at a time and decide with the keyboard:
 | Key | What it does |
 | :-- | :-- |
 | `←` `→` | Previous or next photo |
+| `↑` `↓` | One row up or down in the grid |
 | `K` / `X` | Keep / reject. Press again to remove the mark |
 | `U` | Remove the mark |
 | `M` | Copy to the copy folder. A photo without a mark is also marked as kept |
@@ -41,9 +42,11 @@ Press `Space` to zoom in and move the mouse to look around:
 
 ![The same photo enlarged to check the focus](images/zoom.webp)
 
-Press `G` to see many photos at once. Double-click one to open it:
+Press `G` to see many photos at once. Double-click one to open it. The arrow keys move through the grid, and the list follows:
 
 ![Grid of photos with their marks](images/grid.webp)
+
+Press `Ctrl` `F` or **Search** to find photos by file name. Separate several names with commas, for example `DCIM12, DCIM13`. Part of a name is enough; a complete name finds only that photo. `Enter` goes to the photos, `Esc` closes the search and stays on the photo you found.
 
 Press `I` or **Info** at the top right to show or hide everything that is known about the photo: the file, the camera and lens, the exposure, and the GPS position if the camera saved one.
 
