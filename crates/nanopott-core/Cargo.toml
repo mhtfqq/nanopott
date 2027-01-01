@@ -11,6 +11,7 @@ chrono = { workspace = true }
 directories = { workspace = true }
 fast_image_resize = { workspace = true }
 image = { workspace = true }
+jpeg-encoder = { workspace = true }
 kamadak-exif = { workspace = true }
 lepton_jpeg = { workspace = true }
 rayon = { workspace = true }

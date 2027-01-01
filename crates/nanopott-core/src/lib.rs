@@ -9,6 +9,7 @@ pub mod error;
 pub mod exif_meta;
 mod heif;
 pub mod model;
+mod mpf;
 pub mod progress;
 pub mod proxy;
 pub mod reflink_copy;
@@ -31,8 +32,8 @@ pub use codec::{
 };
 pub use config::{AppConfig, CollisionPolicy, CopyStrategy};
 pub use decoder::{
-    apply_exif_orientation, decode_photo, decode_photo_bytes, decode_preview_image,
-    resize_longest_edge,
+    apply_exif_orientation, decode_photo, decode_photo_bytes, decode_photo_resized,
+    decode_preview_image, resize_longest_edge,
 };
 pub use dedup::{detect_exact_duplicates, full_blake3, partial_blake3, reject_duplicate_copies};
 pub use error::{NanopottError, Result};

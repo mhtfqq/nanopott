@@ -1,17 +1,23 @@
-use crate::decoder::{decode_photo, decode_preview_image, resize_longest_edge};
+use crate::decoder::{
+    apply_exif_orientation, decode_photo_resized, decode_preview_image, resize_longest_edge,
+};
 use crate::error::{NanopottError, Result};
 use crate::model::{CullingState, PhotoEntry, PhotoFormat};
+use crate::mpf;
 use crate::progress::{CancelToken, ProgressCallback, ProgressUpdate};
 use image::DynamicImage;
-use image::codecs::jpeg::JpegEncoder;
+use jpeg_encoder::{ColorType, Encoder, SamplingFactor};
 use rayon::prelude::*;
 use serde::{Deserialize, Serialize};
+use std::borrow::Cow;
 use std::collections::HashMap;
 use std::fs;
-use std::io::Cursor;
 use std::path::{Path, PathBuf};
+use std::sync::Mutex;
 use std::sync::atomic::{AtomicU64, Ordering};
-use std::time::Instant;
+use std::time::{Duration, Instant};
+
+const REPORT_INTERVAL: Duration = Duration::from_millis(50);
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct BatchProxyReport {
@@ -27,18 +33,21 @@ pub struct BatchProxyReport {
 
 /// Encodes a compact lossy JPEG proxy (typically 50–140 KB, 94–97% smaller than camera originals).
 pub fn encode_proxy_jpeg(img: &DynamicImage, quality: u8) -> Result<Vec<u8>> {
-    let rgb = img.to_rgb8();
-    let mut out = Cursor::new(Vec::with_capacity(64 * 1024));
-    let mut encoder = JpegEncoder::new_with_quality(&mut out, quality.clamp(25, 95));
+    let rgb = match img {
+        DynamicImage::ImageRgb8(rgb) => Cow::Borrowed(rgb),
+        other => Cow::Owned(other.to_rgb8()),
+    };
+    let too_large = |_| NanopottError::Image("picture is too large for a JPEG".into());
+    let width = u16::try_from(rgb.width()).map_err(too_large)?;
+    let height = u16::try_from(rgb.height()).map_err(too_large)?;
+    let mut out = Vec::with_capacity(128 * 1024);
+    let mut encoder = Encoder::new(&mut out, quality.clamp(25, 95));
+    // Full color resolution, so that red and blue edges stay sharp
+    encoder.set_sampling_factor(SamplingFactor::F_1_1);
     encoder
-        .encode(
-            rgb.as_raw(),
-            rgb.width(),
-            rgb.height(),
-            image::ExtendedColorType::Rgb8,
-        )
+        .encode(rgb.as_raw(), width, height, ColorType::Rgb)
         .map_err(|e| NanopottError::Image(e.to_string()))?;
-    Ok(out.into_inner())
+    Ok(out)
 }
 
 /// Generates a lossy proxy byte buffer directly from a source photo path.
@@ -50,12 +59,29 @@ pub fn generate_proxy_bytes(
     quality: u8,
 ) -> Result<Vec<u8>> {
     // Strict decoding on purpose: a proxy can be the only copy that is kept
-    let img = decode_photo(path, format, orientation)?;
-    let resized = resize_longest_edge(&img, max_dimension)?;
-    encode_proxy_jpeg(&resized, quality)
+    let img = decode_photo_resized(path, format, orientation, max_dimension)?;
+    encode_proxy_jpeg(&img, quality)
 }
 
-/// Exports compact lossy proxies for selected photos (all or rejects-only) in bounded parallel chunks
+/// Like [`generate_proxy_bytes`], but starts from the large preview that many cameras store in
+/// the file. Only for copies next to an original that stays where it is.
+fn small_copy_bytes(photo: &PhotoEntry, max_dimension: u32, quality: u8) -> Result<Vec<u8>> {
+    if photo.format == PhotoFormat::Jpeg
+        && let Some(preview) = mpf::large_preview(&photo.path, max_dimension)
+    {
+        let small = resize_longest_edge(&preview, max_dimension)?;
+        return encode_proxy_jpeg(&apply_exif_orientation(small, photo.orientation), quality);
+    }
+    generate_proxy_bytes(
+        &photo.path,
+        photo.format,
+        photo.orientation,
+        max_dimension,
+        quality,
+    )
+}
+
+/// Exports compact lossy proxies for selected photos (all or rejects-only) in parallel
 /// with cooperative cancellation and live progress reporting.
 pub fn export_batch_proxies(
     photos: &[PhotoEntry],
@@ -94,61 +120,57 @@ pub fn export_batch_proxies(
         format!("Generating {total} compact proxies ({max_dimension}px Q{quality})..."),
     ));
 
-    for chunk in targets.chunks(48) {
-        if cancel.is_cancelled() {
-            return Err(NanopottError::Cancelled);
+    // The lock keeps the reported numbers in order while several threads finish photos
+    let finished = Mutex::new((0usize, started));
+    let photo_done = || {
+        let mut guard = finished.lock().unwrap_or_else(|e| e.into_inner());
+        let (count, last_report) = &mut *guard;
+        *count += 1;
+        // Hundreds of photos per second would only keep the window busy
+        if *count < total && last_report.elapsed() < REPORT_INTERVAL {
+            return;
         }
-
-        let results: Vec<(u64, Result<u64>)> = chunk
-            .par_iter()
-            .map(|(p, name)| {
-                if cancel.is_cancelled() {
-                    return (p.size_bytes, Err(NanopottError::Cancelled));
-                }
-                let res = (|| -> Result<u64> {
-                    let bytes = generate_proxy_bytes(
-                        &p.path,
-                        p.format,
-                        p.orientation,
-                        max_dimension,
-                        quality,
-                    )?;
-                    let dest = output_dir.join(name);
-                    if let Some(parent) = dest.parent() {
-                        fs::create_dir_all(parent)?;
-                    }
-                    let tmp = dest.with_extension("jpg.tmp");
-                    fs::write(&tmp, &bytes)?;
-                    fs::rename(&tmp, &dest)?;
-                    Ok(bytes.len() as u64)
-                })();
-                (p.size_bytes, res)
-            })
-            .collect();
-
-        for (orig, res) in results {
-            match res {
-                Ok(written) => {
-                    exported_count += 1;
-                    total_original_bytes += orig;
-                    total_proxy_bytes += written;
-                }
-                Err(NanopottError::Cancelled) => return Err(NanopottError::Cancelled),
-                Err(_) => {
-                    failed_count += 1;
-                }
-            }
-        }
-
-        let mut ev = ProgressUpdate::new(
+        *last_report = Instant::now();
+        progress(ProgressUpdate::new(
             "proxy",
-            exported_count + failed_count,
+            *count,
             total,
-            format!("Generated {exported_count}/{total} proxies"),
-        );
-        ev.bytes_processed = total_original_bytes;
-        ev.bytes_output = total_proxy_bytes;
-        progress(ev);
+            format!("Generated {count}/{total} proxies"),
+        ));
+    };
+
+    let results: Vec<(u64, Result<u64>)> = targets
+        .par_iter()
+        .map(|(p, name)| {
+            if cancel.is_cancelled() {
+                return (p.size_bytes, Err(NanopottError::Cancelled));
+            }
+            let res = (|| -> Result<u64> {
+                let bytes = small_copy_bytes(p, max_dimension, quality)?;
+                let dest = output_dir.join(name);
+                if let Some(parent) = dest.parent() {
+                    fs::create_dir_all(parent)?;
+                }
+                let tmp = dest.with_extension("jpg.tmp");
+                fs::write(&tmp, &bytes)?;
+                fs::rename(&tmp, &dest)?;
+                Ok(bytes.len() as u64)
+            })();
+            photo_done();
+            (p.size_bytes, res)
+        })
+        .collect();
+
+    for (orig, res) in results {
+        match res {
+            Ok(written) => {
+                exported_count += 1;
+                total_original_bytes += orig;
+                total_proxy_bytes += written;
+            }
+            Err(NanopottError::Cancelled) => return Err(NanopottError::Cancelled),
+            Err(_) => failed_count += 1,
+        }
     }
 
     let saved_bytes = total_original_bytes.saturating_sub(total_proxy_bytes);
@@ -322,5 +344,38 @@ impl ProxyCache {
         }
 
         Ok(bytes)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::mpf::tests::{plain, with_preview};
+    use crate::scanner::scan_folder;
+    use tempfile::tempdir;
+
+    #[test]
+    fn small_copies_use_the_camera_preview_but_archives_use_the_photo() {
+        let dir = tempdir().unwrap();
+        let bytes = with_preview(
+            &plain(1200, 800, [200, 0, 0]),
+            &plain(600, 400, [0, 0, 200]),
+        );
+        fs::write(dir.path().join("a.jpg"), bytes).unwrap();
+        let mut photo = scan_folder(dir.path(), true).unwrap().photos.remove(0);
+        photo.orientation = 6;
+
+        let pixel = |jpeg: &[u8]| {
+            let img = image::load_from_memory(jpeg).unwrap().to_rgb8();
+            assert_eq!(img.dimensions(), (200, 300), "upright and shrunk");
+            img[(100, 150)]
+        };
+        assert!(pixel(&small_copy_bytes(&photo, 300, 80).unwrap())[2] > 150);
+        let strict = generate_proxy_bytes(&photo.path, photo.format, 6, 300, 80).unwrap();
+        assert!(pixel(&strict)[0] > 150);
+
+        // Nothing stored is large enough: the photo itself is used
+        let large = small_copy_bytes(&photo, 900, 80).unwrap();
+        assert!(image::load_from_memory(&large).unwrap().to_rgb8()[(300, 450)][0] > 150);
     }
 }

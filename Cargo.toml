@@ -18,6 +18,7 @@ chrono = { version = "0.4", features = ["serde"] }
 directories = "6.0"
 fast_image_resize = { version = "6.2", features = ["image"] }
 image = { version = "0.25", default-features = false, features = ["jpeg", "png", "webp"] }
+jpeg-encoder = { version = "0.7", features = ["simd"] }
 kamadak-exif = "0.6"
 lepton_jpeg = "0.5"
 rayon = "1.12"

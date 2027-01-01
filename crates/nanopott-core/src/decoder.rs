@@ -31,6 +31,30 @@ pub fn decode_photo_bytes(
     }
 }
 
+/// Decodes a photo and shrinks it to `max_dimension`. Turning the picture upright comes last:
+/// rotating all pixels of a 20 megapixel photo takes longer than everything else together.
+pub fn decode_photo_resized(
+    path: &Path,
+    format: PhotoFormat,
+    orientation: u16,
+    max_dimension: u32,
+) -> Result<DynamicImage> {
+    decode_bytes_resized(&fs::read(path)?, format, orientation, max_dimension)
+}
+
+fn decode_bytes_resized(
+    bytes: &[u8],
+    format: PhotoFormat,
+    orientation: u16,
+    max_dimension: u32,
+) -> Result<DynamicImage> {
+    match format {
+        PhotoFormat::Jpeg => resize_longest_edge(&decode_jpeg_bytes_fast(bytes)?, max_dimension)
+            .map(|img| apply_exif_orientation(img, orientation)),
+        PhotoFormat::Heif => resize_longest_edge(&heif::decode(bytes)?, max_dimension),
+    }
+}
+
 /// Decodes a thumbnail or viewer preview. Small sizes prefer the embedded EXIF thumbnail, and a
 /// HEIF file without an installed codec falls back to its embedded JPEG: fine for looking at,
 /// but never used for scoring or archiving.
@@ -50,15 +74,14 @@ pub fn decode_preview_image(
     }
 
     let bytes = fs::read(path)?;
-    let full = match decode_photo_bytes(&bytes, format, orientation) {
-        Ok(img) => img,
-        Err(err) => heif::embedded_jpeg(&bytes)
+    decode_bytes_resized(&bytes, format, orientation, max_dimension).or_else(|err| {
+        heif::embedded_jpeg(&bytes)
             .filter(|_| format == PhotoFormat::Heif)
-            .and_then(|jpeg| decode_jpeg_bytes_fast(jpeg).ok())
-            .map(|img| apply_exif_orientation(img, orientation))
-            .ok_or(err)?,
-    };
-    resize_longest_edge(&full, max_dimension)
+            .and_then(|jpeg| {
+                decode_bytes_resized(jpeg, PhotoFormat::Jpeg, orientation, max_dimension).ok()
+            })
+            .ok_or(err)
+    })
 }
 
 /// Cameras store 4:3 thumbnails and fill the rest of a 3:2 or 16:9 photo with black bars. Cuts
@@ -137,8 +160,14 @@ pub fn resize_longest_edge(img: &DynamicImage, max_dimension: u32) -> Result<Dyn
     let dst_w = ((w as f64) * scale).round().max(1.0) as u32;
     let dst_h = ((h as f64) * scale).round().max(1.0) as u32;
 
-    let rgb = img.to_rgb8();
-    let src_dyn = DynamicImage::ImageRgb8(rgb);
+    // Decoded photos already are RGB; copying them again would only cost time and memory
+    let converted;
+    let src_dyn = if matches!(img, DynamicImage::ImageRgb8(_)) {
+        img
+    } else {
+        converted = DynamicImage::ImageRgb8(img.to_rgb8());
+        &converted
+    };
     let mut dst_image = FirImage::new(
         dst_w,
         dst_h,
@@ -150,7 +179,7 @@ pub fn resize_longest_edge(img: &DynamicImage, max_dimension: u32) -> Result<Dyn
         fast_image_resize::FilterType::Lanczos3,
     ));
     resizer
-        .resize(&src_dyn, &mut dst_image, Some(&options))
+        .resize(src_dyn, &mut dst_image, Some(&options))
         .map_err(|e| NanopottError::Image(e.to_string()))?;
 
     let buf = ImageBuffer::<Rgb<u8>, Vec<u8>>::from_raw(dst_w, dst_h, dst_image.into_vec())

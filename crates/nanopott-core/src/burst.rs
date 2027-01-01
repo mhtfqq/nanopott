@@ -1,4 +1,4 @@
-use crate::decoder::{decode_photo, resize_longest_edge};
+use crate::decoder::decode_photo_resized;
 use crate::error::{NanopottError, Result};
 use crate::model::{BurstGroup, BurstReport, CullingState, PhotoEntry};
 use crate::progress::{CancelToken, ProgressCallback, ProgressUpdate, noop_progress};
@@ -221,9 +221,9 @@ pub fn detect_bursts_with_progress(
                 }
                 // Embedded 160 px thumbnails are too small to tell slightly soft frames apart,
                 // so focus is always measured on the real pixels.
-                let score = decode_photo(&p.path, p.format, p.orientation)
-                    .and_then(|img| resize_longest_edge(&img, SCORING_DIMENSION))
-                    .map(|img| FrameScore::of(&img));
+                let score =
+                    decode_photo_resized(&p.path, p.format, p.orientation, SCORING_DIMENSION)
+                        .map(|img| FrameScore::of(&img));
                 (i, score.ok())
             })
             .collect();
