@@ -64,6 +64,14 @@ export async function subscribeProgress(
   return listen<ProgressUpdate>("nanopott://progress", (event) => handler(event.payload));
 }
 
+/** Waiting for the login, photos added, photos to be dragged by the user, window closed. */
+export type FotoyuNews = "login" | "added" | "drag" | "closed";
+
+export async function subscribeFotoyu(handler: (news: FotoyuNews) => void): Promise<UnlistenFn> {
+  if (demo) return () => {};
+  return listen<FotoyuNews>("nanopott://fotoyu", (event) => handler(event.payload));
+}
+
 const ARCHIVE_FILTER = [{ name: "NanoPott Archive", extensions: ["npot"] }];
 
 export async function pickFolder(title: string): Promise<string | null> {
@@ -114,6 +122,7 @@ export const cancelActiveOperation = () => call<void>("cancel_active_operation")
 export const launchRequest = () => call<LaunchRequest>("launch_request");
 export const extractLaunchedArchive = () => call<RestoreReport>("extract_launched_archive");
 export const showFolder = (path: string) => call<void>("show_folder", { path });
+export const uploadToFotoyu = (files: string[]) => call<void>("upload_to_fotoyu", { files });
 export const closeApp = () => call<void>("close_app");
 export const fileMenuStatus = () => call<boolean | null>("file_menu_status");
 export const setFileMenu = (enabled: boolean, label: string) => call<boolean | null>("set_file_menu", { enabled, label });

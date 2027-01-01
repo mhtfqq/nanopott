@@ -11,6 +11,7 @@ import {
   setOutputDir,
   showFolder,
   startFolderOver,
+  uploadToFotoyu,
   warmThumbnailsCache,
 } from "./api";
 import { ArchivePanel } from "./components/ArchivePanel";
@@ -479,6 +480,9 @@ export default function App({ archiveToOpen }: { archiveToOpen: string | null })
           onStop={() => void cancelActiveOperation()}
           onShowFolder={(dir) =>
             void showFolder(dir).catch((e) => pushToast("error", errorText(e)))
+          }
+          onFotoyu={(files) =>
+            uploadToFotoyu(files).catch((e) => pushToast("error", errorText(e)))
           }
           onClose={smallCopies.close}
         />

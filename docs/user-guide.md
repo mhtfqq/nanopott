@@ -125,6 +125,10 @@ Light JPGs that are quick to send by chat or email. Choose which photos, choose 
 
 ![Result: 66.8 MB became 2.3 MB](images/small-copies-done.webp)
 
+**Upload to FotoYu** helps photographers who sell on [FotoYu](https://www.fotoyu.com). It opens their website in a window of its own. Log in there, and NanoPott puts the new photos into the *Photo* box of the upload page; you check them and continue on the page. Next time you are usually still logged in. NanoPott does not read your password or your account.
+
+If the photos cannot be added by themselves (always on macOS), their folder opens with the photos selected and you drag them to the box.
+
 ## Start new
 
 Finish with this folder and open another one, or clear the marks and search results of the current folder. Neither changes a photo.

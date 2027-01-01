@@ -18,6 +18,12 @@ impl From<NanopottError> for ImageError {
     }
 }
 
+pub fn not_allowed() -> Response<Vec<u8>> {
+    let mut response = Response::new(Vec::new());
+    *response.status_mut() = StatusCode::FORBIDDEN;
+    response
+}
+
 /// Answers every request, even when a damaged photo makes a decoder panic.
 pub fn serve(state: &SharedState, uri_path: &str) -> Response<Vec<u8>> {
     let image = catch_unwind(AssertUnwindSafe(|| load(state, uri_path))).unwrap_or_else(|_| {

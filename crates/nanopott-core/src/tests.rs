@@ -179,7 +179,8 @@ fn test_stage2_catalog_persistence_and_batch_proxies() {
     .unwrap();
     assert_eq!(proxy_rep.exported_count, 1);
     assert!(proxy_rep.total_proxy_bytes < proxy_rep.total_original_bytes);
-    assert!(proxy_out.join("B.proxy.jpg").exists());
+    assert_eq!(proxy_rep.files, [proxy_out.join("B.proxy.jpg")]);
+    assert!(proxy_rep.files[0].exists());
 }
 
 #[test]

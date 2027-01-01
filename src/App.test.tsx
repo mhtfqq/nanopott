@@ -1,5 +1,5 @@
 // The whole window with the sample data instead of the backend.
-import { cleanup, configure, render, screen, waitFor, within } from "@testing-library/react";
+import { act, cleanup, configure, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import App from "./App";
@@ -138,4 +138,26 @@ it("ignores the photo keys while a dialog is open", async () => {
   expect(count("rejected")).toBe(0);
   await user.keyboard("x");
   await waitFor(() => expect(count("rejected")).toBe(1));
+});
+
+it("hands the new small copies over to FotoYu", async () => {
+  const upload = vi.spyOn(api, "uploadToFotoyu");
+  let tell: (news: api.FotoyuNews) => void = () => {};
+  vi.spyOn(api, "subscribeFotoyu").mockImplementation(async (handler) => {
+    tell = handler;
+    return () => {};
+  });
+  await openSampleFolder();
+  await user.keyboard("4");
+  await user.click(await screen.findByRole("tab", { name: /^Make small copies/ }));
+  await user.click(screen.getByRole("button", { name: "Choose folder…" }));
+  await user.click(await screen.findByRole("button", { name: "Start" }));
+  await user.click(await screen.findByRole("button", { name: "Upload to FotoYu" }));
+  await waitFor(() => expect(upload.mock.calls[0][0]).toHaveLength(16));
+  act(() => tell("login"));
+  expect(screen.getByText(/Your photos are added after that/)).toBeTruthy();
+  act(() => tell("added"));
+  expect(screen.getByText(/16 photos added to the FotoYu upload page/)).toBeTruthy();
+  act(() => tell("drag"));
+  expect(screen.getByText(/drag them to the Photo box/)).toBeTruthy();
 });

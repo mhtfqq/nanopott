@@ -3,13 +3,14 @@ import { CheckCircle, WarningCircle, X, type Icon } from "@phosphor-icons/react"
 import { useEffect, useState } from "react";
 import { locale, useText } from "../i18n";
 
-type Tone = "primary" | "secondary" | "copy" | "quiet";
+type Tone = "primary" | "secondary" | "copy" | "quiet" | "fotoyu";
 
 const TONES: Record<Tone, string> = {
   primary: "bg-amber-500 hover:bg-amber-400 text-zinc-950 font-semibold",
   secondary: "bg-[#1C1C21] hover:bg-[#28282F] border border-[#3F3F46] text-zinc-100 font-medium",
   copy: "bg-emerald-500 hover:bg-emerald-400 text-zinc-950 font-semibold",
   quiet: "text-zinc-300 hover:text-white hover:bg-[#1F1F25] font-medium",
+  fotoyu: "bg-[#7E4890] hover:bg-[#9257A5] text-white font-semibold",
 };
 
 interface ButtonProps {

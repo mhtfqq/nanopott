@@ -1,5 +1,6 @@
-import { FolderOpen } from "@phosphor-icons/react";
-import type { ReactNode } from "react";
+import { FolderOpen, UploadSimple } from "@phosphor-icons/react";
+import { useEffect, useState, type ReactNode } from "react";
+import { subscribeFotoyu, type FotoyuNews } from "../api";
 import { useText } from "../i18n";
 import type { BatchProxyReport, PhotoChoice, ProgressUpdate } from "../types";
 import { formatBytes } from "../utils";
@@ -23,6 +24,7 @@ interface SmallCopiesDialogProps {
   progress: ProgressUpdate | null;
   onStop: () => void;
   onShowFolder: (dir: string) => void;
+  onFotoyu: (files: string[]) => Promise<void>;
   onClose: () => void;
 }
 
@@ -31,12 +33,27 @@ export function SmallCopiesDialog({
   progress,
   onStop,
   onShowFolder,
+  onFotoyu,
   onClose,
 }: SmallCopiesDialogProps) {
   const t = useText();
   const s = t.archive.small;
   const { result } = run;
   const running = result.kind === "running";
+  const [opening, setOpening] = useState(false);
+  const [news, setNews] = useState<FotoyuNews>("closed");
+  const files = result.kind === "done" ? result.report.files : [];
+
+  useEffect(() => {
+    const subscription = subscribeFotoyu(setNews);
+    return () => void subscription.then((stop) => stop());
+  }, []);
+
+  const openFotoyu = async () => {
+    setOpening(true);
+    await onFotoyu(files);
+    setOpening(false);
+  };
 
   return (
     <Dialog
@@ -47,6 +64,18 @@ export function SmallCopiesDialog({
           <Button onClick={onStop}>{t.common.stop}</Button>
         ) : (
           <>
+            {files.length > 0 && (
+              <Button
+                tone="fotoyu"
+                icon={UploadSimple}
+                title={s.fotoyuHint}
+                disabled={opening}
+                className="mr-auto"
+                onClick={() => void openFotoyu()}
+              >
+                {s.fotoyu}
+              </Button>
+            )}
             <Button onClick={onClose}>{t.common.close}</Button>
             {result.kind !== "failed" && (
               <Button tone="primary" icon={FolderOpen} onClick={() => onShowFolder(run.outputDir)}>
@@ -94,6 +123,12 @@ export function SmallCopiesDialog({
             <span className="break-all select-text">{run.outputDir}</span>
           </Row>
         </dl>
+
+        {news !== "closed" && (
+          <Notice tone={news === "added" ? "good" : "info"}>
+            <p>{s.fotoyuNews[news](files.length)}</p>
+          </Notice>
+        )}
       </div>
     </Dialog>
   );

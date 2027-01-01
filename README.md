@@ -20,7 +20,7 @@
   <a href="CONTRIBUTING.md">Contributing</a>
 </p>
 
-NanoPott is a desktop app for photographers who come home with hundreds of nearly identical shots. It shows you which photo of each series is the sharpest, lets you keep or reject with one key, and copies your selection to another folder. Everything happens on your own computer, and **your original photos are never deleted**.
+NanoPott is a desktop app for photographers who come home with hundreds of nearly identical shots. It shows you which photo of each series is the sharpest, lets you keep or reject with one key, and copies your selection to another folder. Everything happens on your own computer (only *Upload to FotoYu* goes online, when you press it), and **your original photos are never deleted**.
 
 It opens `JPG`, `JPEG`, `HEIC`, `HEIF` and `HIF` files, and speaks English and Indonesian.
 

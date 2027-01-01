@@ -4,6 +4,7 @@ mod images;
 mod launch;
 mod state;
 
+use commands::fotoyu;
 use launch::{Launch, LaunchRequest};
 use nanopott_core::{AppConfig, ProxyCache};
 use state::SharedState;
@@ -43,6 +44,7 @@ pub fn run() {
         .plugin(tauri_plugin_dialog::init())
         .manage(state.clone())
         .manage(launch)
+        .manage(fotoyu::Handover::default())
         .on_window_event(|window, event| {
             if let WindowEvent::CloseRequested { api, .. } = event
                 && window.state::<Launch>().is_extracting()
@@ -51,8 +53,19 @@ pub fn run() {
                 window.state::<SharedState>().cancel_operations();
                 api.prevent_close();
             }
+            // The app ends with its main window
+            if matches!(event, WindowEvent::Destroyed)
+                && window.label() == "main"
+                && let Some(other) = window.get_webview_window(fotoyu::WINDOW)
+            {
+                let _ = other.destroy();
+            }
         })
-        .register_asynchronous_uri_scheme_protocol("npimg", move |_ctx, request, responder| {
+        .register_asynchronous_uri_scheme_protocol("npimg", move |ctx, request, responder| {
+            // The window with the FotoYu website must not see the photos
+            if ctx.webview_label() != "main" {
+                return responder.respond(images::not_allowed());
+            }
             let state = image_state.clone();
             let slots = image_slots.clone();
             let path = request.uri().path().to_string();
@@ -93,6 +106,7 @@ pub fn run() {
             commands::system::extract_launched_archive,
             commands::system::show_folder,
             commands::system::close_app,
+            commands::fotoyu::upload_to_fotoyu,
             commands::system::file_menu_status,
             commands::system::set_file_menu,
         ])

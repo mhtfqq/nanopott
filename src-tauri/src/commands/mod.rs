@@ -3,6 +3,7 @@
 
 pub mod archive;
 pub mod folder;
+pub mod fotoyu;
 pub mod marks;
 pub mod search;
 pub mod small_copies;

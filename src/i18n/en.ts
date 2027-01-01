@@ -342,6 +342,14 @@ export const en = {
       sizeChange: (from: string, to: string) => `${from} became ${to}`,
       names: "Same name, ending in .proxy.jpg. Files already there are not replaced.",
       showFolder: "Open folder",
+      fotoyu: "Upload to FotoYu",
+      fotoyuHint: "Opens FotoYu. Once you are logged in, these photos are added to its upload page",
+      fotoyuNews: {
+        login: () => "Log in to FotoYu in its window. Your photos are added after that.",
+        added: (n: number) => `${photosEn(n)} added to the FotoYu upload page. Continue in its window.`,
+        drag: () =>
+          "The photos could not be added by themselves. They are selected in the folder: drag them to the Photo box on the FotoYu page.",
+      } as Record<"login" | "added" | "drag", (n: number) => string>,
     },
   },
   settings: {

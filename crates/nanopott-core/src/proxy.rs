@@ -21,6 +21,9 @@ use std::time::Instant;
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct BatchProxyReport {
     pub output_dir: PathBuf,
+    /// The small copies, including those that were already there with the same content.
+    #[serde(default)]
+    pub files: Vec<PathBuf>,
     pub exported_count: usize,
     pub failed_count: usize,
     /// The photos without a small copy, each with the reason.
@@ -122,23 +125,23 @@ pub fn export_batch_proxies(
         .collect();
 
     let total = targets.len();
-    let mut exported_count = 0usize;
+    let mut files = Vec::with_capacity(total);
     let mut failures = Vec::new();
     let mut total_original_bytes = 0u64;
     let mut total_proxy_bytes = 0u64;
 
     let counter = PhotoCounter::start("proxy", total, progress);
 
-    let results: Vec<(&PhotoEntry, Result<u64>)> = targets
+    let results: Vec<(&PhotoEntry, Result<(PathBuf, u64)>)> = targets
         .par_iter()
         .map(|(p, name)| {
             if cancel.is_cancelled() {
                 return (*p, Err(NanopottError::Cancelled));
             }
-            let res = (|| -> Result<u64> {
+            let res = (|| -> Result<(PathBuf, u64)> {
                 let bytes = small_copy_bytes(p, max_dimension, quality)?;
-                write_beside(&output_dir.join(name), &bytes)?;
-                Ok(bytes.len() as u64)
+                let file = write_beside(&output_dir.join(name), &bytes)?;
+                Ok((file, bytes.len() as u64))
             })();
             counter.one_done();
             (*p, res)
@@ -147,8 +150,8 @@ pub fn export_batch_proxies(
 
     for (photo, res) in results {
         match res {
-            Ok(written) => {
-                exported_count += 1;
+            Ok((file, written)) => {
+                files.push(file);
                 total_original_bytes += photo.size_bytes;
                 total_proxy_bytes += written;
             }
@@ -157,6 +160,7 @@ pub fn export_batch_proxies(
         }
     }
 
+    let exported_count = files.len();
     let saved_bytes = total_original_bytes.saturating_sub(total_proxy_bytes);
     let saved_pct = if total_original_bytes > 0 {
         (saved_bytes as f64 / total_original_bytes as f64) * 100.0
@@ -177,6 +181,7 @@ pub fn export_batch_proxies(
 
     Ok(BatchProxyReport {
         output_dir: output_dir.to_path_buf(),
+        files,
         exported_count,
         failed_count: failures.len(),
         failures,

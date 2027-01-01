@@ -302,6 +302,7 @@ const commands = {
     const prox = targets.length * 92_000;
     return {
       output_dir: outputDir,
+      files: targets.map((p) => `${outputDir}/${p.file_name}.proxy.jpg`),
       exported_count: targets.length,
       failed_count: 0,
       failures: [],
@@ -312,6 +313,8 @@ const commands = {
       elapsed_ms: 210,
     };
   },
+
+  upload_to_fotoyu() {},
 
   warm_thumbnails_cache() {
     return demoPhotos.length;

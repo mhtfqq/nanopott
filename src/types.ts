@@ -140,6 +140,7 @@ export interface FsCapabilityProbe {
 
 export interface BatchProxyReport {
   output_dir: string;
+  files: string[];
   exported_count: number;
   failed_count: number;
   failures: string[];

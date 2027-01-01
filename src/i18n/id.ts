@@ -339,6 +339,14 @@ export const id: Text = {
       sizeChange: (from, to) => `${from} menjadi ${to}`,
       names: "Sama dengan aslinya, berakhiran .proxy.jpg. File yang sudah ada tidak ditimpa.",
       showFolder: "Buka folder",
+      fotoyu: "Unggah ke FotoYu",
+      fotoyuHint: "Membuka FotoYu. Setelah Anda login, foto-foto ini dimasukkan ke halaman unggahnya",
+      fotoyuNews: {
+        login: () => "Masuk ke FotoYu di jendelanya. Foto Anda baru dimasukkan setelah itu.",
+        added: (n) => `${fotoId(n)} sudah masuk ke halaman unggah FotoYu. Lanjutkan di jendelanya.`,
+        drag: () =>
+          "Foto tidak bisa dimasukkan otomatis. Fotonya sudah terpilih di folder: seret ke kotak Foto di halaman FotoYu.",
+      },
     },
   },
   settings: {
