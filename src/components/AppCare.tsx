@@ -1,5 +1,6 @@
 import { useEffect, useState, type ReactNode } from "react";
 import faceModelLicense from "../../crates/nanopott-core/models/face_detection_yunet.LICENSE?raw";
+import eyeModelLicense from "../../crates/nanopott-core/models/open-closed-eye-0001.LICENSE?raw";
 import { appVersion, latestVersion, openDownloadPage } from "../api";
 import { useText } from "../i18n";
 import { errorText, isNewer } from "../utils";
@@ -74,7 +75,15 @@ export function AppCare({ onClearCookies }: { onClearCookies: () => Promise<void
       <details className="text-xs text-zinc-400">
         <summary className="cursor-pointer text-zinc-300 hover:text-white">{t.faceModel}</summary>
         <p className="mt-2">{t.faceModelText}</p>
-        <pre className="mt-2 whitespace-pre-wrap font-sans">{faceModelLicense}</pre>
+        {[
+          ["YuNet", faceModelLicense],
+          ["open-closed-eye-0001", eyeModelLicense],
+        ].map(([name, license]) => (
+          <section key={name} className="mt-3">
+            <h4 className="font-medium text-zinc-300">{name}</h4>
+            <pre className="mt-1 whitespace-pre-wrap font-sans">{license}</pre>
+          </section>
+        ))}
       </details>
     </div>
   );

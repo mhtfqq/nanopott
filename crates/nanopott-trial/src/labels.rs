@@ -181,6 +181,16 @@ pub fn compare(labels: &Path) -> Result<()> {
             percent(tally.by_chance, tally.series),
         );
     }
+    let warned: Vec<&PhotoEntry> = photos.iter().filter(|p| p.eyes_shut).collect();
+    let best_of_person = |p: &&&PhotoEntry| labels.series.iter().any(|s| s.best.contains(&p.path));
+    println!(
+        "eyes called shut in {} photos; a person chose {} of them as the best",
+        warned.len(),
+        warned.iter().filter(best_of_person).count()
+    );
+    for photo in warned {
+        println!("shut: {}", photo.path.display());
+    }
     println!("left out: {undecided} undecided, {open} not labelled, {changed} grouped differently");
     println!(
         "{} photos in {seconds:.2} s, {:.2} s per 100",

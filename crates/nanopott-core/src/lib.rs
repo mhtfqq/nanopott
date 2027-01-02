@@ -9,6 +9,7 @@ pub mod dedup;
 mod drawn_face;
 pub mod error;
 pub mod exif_meta;
+pub mod eyes;
 pub mod faces;
 mod files;
 mod heif;

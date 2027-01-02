@@ -1,13 +1,12 @@
 //! Measures how well small face and eye models work on real photos. Only reads the photos.
 
-mod eyes;
 mod labels;
 
 use anyhow::{Context, Result};
 use clap::{Parser, Subcommand, ValueEnum};
-use eyes::{EyeReader, cut_eye, eye_distance};
 use image::DynamicImage;
 use nanopott_core::decoder::{apply_exif_orientation, resize_longest_edge};
+use nanopott_core::eyes::openness;
 use nanopott_core::faces::{Face, FaceFinder};
 use nanopott_core::{
     AppConfig, Damage, PhotoEntry, decode_photo_resized, detect_bursts, detect_exact_duplicates,
@@ -42,12 +41,6 @@ enum Command {
         edge: u32,
         #[arg(long, default_value_t = 0.7)]
         min_score: f32,
-        /// Side of the eye picture as a part of the distance between the eyes
-        #[arg(long, default_value_t = 1.1)]
-        eye_part: f32,
-        /// Save the eye pictures here
-        #[arg(long)]
-        eyes: Option<PathBuf>,
         /// Only every n-th photo
         #[arg(long, default_value_t = 1)]
         every: usize,
@@ -84,8 +77,6 @@ fn main() -> Result<()> {
             pixels,
             edge,
             min_score,
-            eye_part,
-            eyes,
             every,
             only_read,
         } => {
@@ -93,7 +84,7 @@ fn main() -> Result<()> {
                 .into_iter()
                 .step_by(every.max(1))
                 .collect();
-            let (finder, reader) = (FaceFinder::default(), EyeReader::new()?);
+            let finder = FaceFinder::default();
             let started = Instant::now();
             let lines: Vec<Value> = photos
                 .par_iter()
@@ -122,27 +113,16 @@ fn main() -> Result<()> {
                         line["faces_ms"] = ms(clock);
                         found.sort_by(|a, b| b.area().total_cmp(&a.area()));
                         let clock = Instant::now();
-                        let described = found.iter().enumerate().map(|(i, face)| {
-                            let states = [0, 1].map(|eye| -> Result<Option<f32>> {
-                                let Some(cut) = cut_eye(&img, face, eye, eye_part) else {
-                                    return Ok(None);
-                                };
-                                if let Some(dir) = &eyes {
-                                    let name = format!("{}_{i}_{eye}.png", photo.id);
-                                    cut.save(dir.join(name))?;
-                                }
-                                reader.openness(&cut).map(Some)
-                            });
-                            let [right, left] = states;
-                            Ok(json!({
+                        let described = found.iter().map(|face| {
+                            json!({
                                 "box": [face.x, face.y, face.width, face.height],
                                 "score": face.score,
                                 "points": face.eyes,
-                                "eye_distance": eye_distance(face),
-                                "open": [right?, left?],
-                            }))
+                                "eye_distance": face.eye_distance(),
+                                "openness": openness(&img, face),
+                            })
                         });
-                        let described = described.collect::<Result<Vec<Value>>>()?;
+                        let described = described.collect::<Vec<Value>>();
                         line["eyes_ms"] = ms(clock);
                         line["id"] = json!(photo.id);
                         line["faces"] = json!(described);

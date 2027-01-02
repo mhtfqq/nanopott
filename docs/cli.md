@@ -110,4 +110,4 @@ Packs the folder into a temporary archive, verifies it, prints the times and rem
 nanopott licenses
 ```
 
-Prints the licence of the face model that is part of the program.
+Prints the licences of the face and eye models that are part of the program.

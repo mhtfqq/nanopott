@@ -576,16 +576,23 @@ fn scores_of_an_older_version_are_measured_again_but_marks_stay() {
         p.culling = CullingState::Keeper;
         p.face_sharpness = Some(7.0);
         p.judged_by_face = true;
+        p.eye_openness = Some(-9.0);
+        p.eyes_shut = true;
     }
     let current = SessionCatalog::from_photos(&src, &scan.photos);
     let old = SessionCatalog {
-        version: 2,
+        version: 3,
         ..current.clone()
     };
 
     let mut again = scan_folder(&src, true).unwrap().photos;
     assert_eq!(current.apply_to_photos(&mut again), 3);
     assert!(again.iter().all(|p| p.compared_sharpness() == Some(7.0)));
+    assert!(
+        again
+            .iter()
+            .all(|p| p.eyes_shut && p.eye_openness == Some(-9.0))
+    );
 
     let mut again = scan_folder(&src, true).unwrap().photos;
     assert_eq!(old.apply_to_photos(&mut again), 3);
@@ -593,6 +600,7 @@ fn scores_of_an_older_version_are_measured_again_but_marks_stay() {
         assert_eq!(p.culling, CullingState::Keeper);
         assert_eq!((p.sharpness, p.face_sharpness, p.dhash), (None, None, None));
         assert!(p.burst_group_id.is_none() && !p.is_burst_best && !p.judged_by_face);
+        assert!(!p.eyes_shut && p.eye_openness.is_none());
     }
 
     // Records of the subfolder are saved again with the new version number
@@ -601,6 +609,11 @@ fn scores_of_an_older_version_are_measured_again_but_marks_stay() {
     assert_eq!(kept.len(), 1);
     assert_eq!(kept[0].culling, CullingState::Keeper);
     assert_eq!((kept[0].sharpness, kept[0].face_sharpness), (None, None));
+    assert_eq!((kept[0].eye_openness, kept[0].eyes_shut), (None, false));
     let kept = current.records_out_of_sight(&top, false);
     assert_eq!(kept[0].face_sharpness, Some(7.0));
+    assert_eq!(
+        (kept[0].eye_openness, kept[0].eyes_shut),
+        (Some(-9.0), false)
+    );
 }

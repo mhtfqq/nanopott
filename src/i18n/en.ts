@@ -216,6 +216,9 @@ export const en = {
     copyBestHint: "Keep and copy the sharpest photo, and reject the rest of this group",
     sharpness: "Sharpness",
     faceSharpness: "Sharpness of the face",
+    eyesShut: "Eyes may be closed",
+    eyesShutHint:
+      "Another photo of this group has open eyes, so this one is not marked as the best. Please check it yourself.",
     overexposed: "Too bright",
     overexposedHint: (pct: string) => `${pct}% of the photo is completely white`,
     compareTitle: (id: number) => `Compare: group ${id}`,
@@ -469,9 +472,9 @@ export const en = {
     cookiesText:
       "NanoPott stays logged in to FotoYu between uploads. Clearing the cookies logs you out, also of the Google account you used there, and closes the FotoYu window.",
     cookiesClear: "Clear cookies",
-    faceModel: "Face model and its licence",
+    faceModel: "Face and eye models and their licences",
     faceModelText:
-      "NanoPott finds faces with YuNet, a small model from OpenCV. It is part of the app and works offline: your photos stay on your computer.",
+      "NanoPott finds faces with YuNet from OpenCV, and closed eyes with open-closed-eye-0001 from the Open Model Zoo. Both small models are part of the app and work offline: your photos stay on your computer.",
     cookiesCleared: "Cookies cleared. You log in again at the next upload.",
     cookiesFailed: "The cookies could not be cleared.",
   },

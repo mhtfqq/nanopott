@@ -10,8 +10,9 @@ use std::io::ErrorKind;
 use std::path::{Path, PathBuf};
 
 /// Scores of an older version are not used, and neither are the groups, whose best photo was chosen
-/// with them. Version 1 scored tiny thumbnails, version 2 did not look for faces.
-const CATALOG_VERSION: u32 = 3;
+/// with them. Version 1 scored tiny thumbnails, version 2 did not look for faces, version 3 did not
+/// look at the eyes.
+const CATALOG_VERSION: u32 = 4;
 
 /// Per-photo persisted state keyed by `(rel_path, size_bytes, modified_ms)` so reopening
 /// a 50,000-photo folder restores all culling decisions, BLAKE3 hashes, dHash, sharpness,
@@ -26,6 +27,10 @@ pub struct CatalogRecord {
     pub sharpness: Option<f32>,
     #[serde(default)]
     pub face_sharpness: Option<f32>,
+    #[serde(default)]
+    pub eye_openness: Option<f32>,
+    #[serde(default)]
+    pub eyes_shut: bool,
     #[serde(default)]
     pub judged_by_face: bool,
     #[serde(default)]
@@ -73,6 +78,8 @@ impl SessionCatalog {
                 dhash: p.dhash,
                 sharpness: p.sharpness,
                 face_sharpness: p.face_sharpness,
+                eye_openness: p.eye_openness,
+                eyes_shut: p.eyes_shut,
                 judged_by_face: p.judged_by_face,
                 scored_from_preview: p.scored_from_preview,
                 highlight_clip_pct: p.highlight_clip_pct,
@@ -149,12 +156,14 @@ impl SessionCatalog {
                 dhash: r.dhash.filter(|_| current),
                 sharpness: r.sharpness.filter(|_| current),
                 face_sharpness: r.face_sharpness.filter(|_| current),
+                eye_openness: r.eye_openness.filter(|_| current),
                 highlight_clip_pct: r.highlight_clip_pct.filter(|_| current),
                 shadow_clip_pct: r.shadow_clip_pct.filter(|_| current),
                 // The next search numbers its groups from one again
                 burst_group_id: None,
                 is_burst_best: false,
                 judged_by_face: false,
+                eyes_shut: false,
                 duplicate_group_id: None,
                 is_duplicate_secondary: false,
                 ..r
@@ -182,12 +191,14 @@ impl SessionCatalog {
                     p.dhash = rec.dhash;
                     p.sharpness = rec.sharpness;
                     p.face_sharpness = rec.face_sharpness;
+                    p.eye_openness = rec.eye_openness;
                     p.scored_from_preview = rec.scored_from_preview;
                     p.highlight_clip_pct = rec.highlight_clip_pct;
                     p.shadow_clip_pct = rec.shadow_clip_pct;
                     p.burst_group_id = rec.burst_group_id;
                     p.is_burst_best = rec.is_burst_best;
                     p.judged_by_face = rec.judged_by_face;
+                    p.eyes_shut = rec.eyes_shut;
                 }
                 p.duplicate_group_id = rec.duplicate_group_id;
                 p.is_duplicate_secondary = rec.is_duplicate_secondary;
@@ -250,6 +261,7 @@ fn drop_incomplete_groups(photos: &mut [PhotoEntry]) {
             p.burst_group_id = None;
             p.is_burst_best = false;
             p.judged_by_face = false;
+            p.eyes_shut = false;
         }
     }
 }
