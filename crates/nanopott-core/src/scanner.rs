@@ -153,6 +153,8 @@ pub fn scan_folder_again(
                     dhash: None,
                     sharpness: None,
                     face_sharpness: None,
+                    eye_openness: None,
+                    eyes_shut: false,
                     judged_by_face: false,
                     scored_from_preview: false,
                     highlight_clip_pct: None,

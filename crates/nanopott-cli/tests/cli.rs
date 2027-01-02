@@ -149,7 +149,8 @@ fn analyze_and_copy() {
 }
 
 #[test]
-fn the_licence_of_the_face_model_comes_with_the_program() {
+fn the_licences_of_the_models_come_with_the_program() {
     let text = folders().ok(&[&"licenses"]);
     assert!(text.contains("YuNet") && text.contains("Permission is hereby granted"));
+    assert!(text.contains("open-closed-eye-0001") && text.contains("Apache License"));
 }

@@ -13,6 +13,7 @@ pub struct PhotoUpdateDelta {
     /// The one that decided about the best photo of the group
     sharpness: Option<f32>,
     judged_by_face: bool,
+    eyes_shut: bool,
     highlight_clip_pct: Option<f32>,
     burst_group_id: Option<u32>,
     is_burst_best: bool,
@@ -28,6 +29,7 @@ impl From<&PhotoEntry> for PhotoUpdateDelta {
             id: p.id,
             sharpness: p.compared_sharpness(),
             judged_by_face: p.judged_by_face,
+            eyes_shut: p.eyes_shut,
             highlight_clip_pct: p.highlight_clip_pct,
             burst_group_id: p.burst_group_id,
             is_burst_best: p.is_burst_best,

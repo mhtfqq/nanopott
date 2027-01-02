@@ -68,6 +68,8 @@ pub async fn run_burst_detection(
                 p.dhash = new.dhash;
                 p.sharpness = new.sharpness;
                 p.face_sharpness = new.face_sharpness;
+                p.eye_openness = new.eye_openness;
+                p.eyes_shut = new.eyes_shut;
                 p.judged_by_face = new.judged_by_face;
                 p.scored_from_preview = new.scored_from_preview;
                 p.highlight_clip_pct = new.highlight_clip_pct;

@@ -84,7 +84,7 @@ enum Commands {
         #[arg(long, default_value_t = false)]
         keepers_only: bool,
     },
-    /// Show the licence of the face model that is part of this program
+    /// Show the licences of the face and eye models that are part of this program
     Licenses,
     /// Run a full end-to-end throughput & compression benchmark on a photo folder
     Benchmark {
@@ -202,7 +202,9 @@ fn main() -> Result<()> {
         }
         Commands::Licenses => {
             println!("Face model YuNet (face_detection_yunet_2023mar.onnx)\n");
-            println!("{}", nanopott_core::faces::MODEL_LICENSE.trim_end());
+            println!("{}\n", nanopott_core::faces::MODEL_LICENSE.trim_end());
+            println!("Eye model open-closed-eye-0001 (open-closed-eye-0001.onnx)\n");
+            println!("{}", nanopott_core::eyes::MODEL_LICENSE.trim_end());
         }
         Commands::Probe {
             source_dir,

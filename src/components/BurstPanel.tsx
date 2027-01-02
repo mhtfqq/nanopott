@@ -18,7 +18,7 @@ import {
   X,
 } from "@phosphor-icons/react";
 import { photoImageUrl } from "../api";
-import { burstGroups, type PhotoGroup } from "../photos";
+import { burstGroups, sharpestTwo, type PhotoGroup } from "../photos";
 import { useText } from "../i18n";
 import type { CullingState, PhotoEntry } from "../types";
 import { formatTimestamp } from "../utils";
@@ -228,9 +228,7 @@ function Compare({
       y: ((e.clientY - box.top) / box.height) * 100,
     });
   };
-  const pair = [...group.photos]
-    .sort((a, b) => (b.sharpness ?? 0) - (a.sharpness ?? 0))
-    .slice(0, 2);
+  const pair = sharpestTwo(group);
 
   return (
     <Dialog
@@ -322,6 +320,14 @@ function BurstTile({
             <span className="px-1.5 py-0.5 rounded bg-amber-500 text-zinc-950 text-xs font-semibold flex items-center gap-1">
               <Crown size={12} weight="fill" aria-hidden="true" />
               {t.marks.sharpest}
+            </span>
+          )}
+          {photo.eyes_shut && (
+            <span
+              title={t.bursts.eyesShutHint}
+              className="px-1.5 py-0.5 rounded bg-black/75 text-orange-200 text-xs"
+            >
+              {t.bursts.eyesShut}
             </span>
           )}
           {clipped > OVEREXPOSED_PCT && (

@@ -7,6 +7,7 @@ import {
   duplicateGroups,
   findByName,
   indexInNextRow,
+  sharpestTwo,
   updatePhotos,
   type PhotoUpdate,
 } from "./photos";
@@ -75,6 +76,17 @@ it("sorts groups and finds the best photo of each", () => {
     [2, 2, [1, 2]],
   ]);
   expect(duplicateGroups(photos).map((g) => g.best.id)).toEqual([3]);
+});
+
+it("compares the best photo with the sharpest one that has open eyes", () => {
+  const [group] = burstGroups([
+    testPhoto(1, { burst_group_id: 1, sharpness: 90, eyes_shut: true }),
+    testPhoto(2, { burst_group_id: 1, sharpness: 40 }),
+    testPhoto(3, { burst_group_id: 1, sharpness: 60, is_burst_best: true }),
+    testPhoto(4, { burst_group_id: 1, sharpness: 50 }),
+  ]);
+  expect(sharpestTwo(group).map((p) => p.id)).toEqual([3, 4]);
+  expect(sharpestTwo({ ...group, photos: group.photos.slice(0, 1) })).toHaveLength(1);
 });
 
 it("tells how many photos came and went", () => {

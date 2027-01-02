@@ -150,7 +150,7 @@ export function compareFolders(before: PhotoEntry[], after: PhotoEntry[]) {
 
 export interface PhotoGroup {
   id: number;
-  /** The sharpest photo of similar shots, or the first file of duplicates */
+  /** The sharpest photo of similar shots (without shut eyes, if there is one), or the first file of duplicates */
   best: PhotoEntry;
   photos: PhotoEntry[];
 }
@@ -183,6 +183,17 @@ export const burstGroups = (photos: PhotoEntry[]) =>
     (p) => p.burst_group_id,
     (p) => p.is_burst_best,
   );
+
+/** The two photos of a group worth a closer look. Shut eyes come last, as in the search. */
+export const sharpestTwo = ({ best, photos }: PhotoGroup): PhotoEntry[] =>
+  [...photos]
+    .sort(
+      (a, b) =>
+        Number(b === best) - Number(a === best) ||
+        Number(a.eyes_shut) - Number(b.eyes_shut) ||
+        (b.sharpness ?? 0) - (a.sharpness ?? 0),
+    )
+    .slice(0, 2);
 
 export const duplicateGroups = (photos: PhotoEntry[]) =>
   groupBy(

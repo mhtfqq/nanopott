@@ -61,6 +61,12 @@ impl Face {
         }
     }
 
+    /// Pixels between the eyes.
+    pub fn eye_distance(&self) -> f32 {
+        let [[ax, ay], [bx, by]] = self.eyes;
+        (bx - ax).hypot(by - ay)
+    }
+
     pub fn area(&self) -> f32 {
         self.width * self.height
     }

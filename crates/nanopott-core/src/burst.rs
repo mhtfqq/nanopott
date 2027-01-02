@@ -1,5 +1,6 @@
 use crate::decoder::{Damage, apply_exif_orientation, decode_photo_resized, resize_longest_edge};
 use crate::error::{NanopottError, Result};
+use crate::eyes;
 use crate::faces::{Face, main_face};
 use crate::model::{BurstGroup, BurstReport, CullingState, PhotoEntry, PhotoFormat};
 use crate::mpf;
@@ -18,6 +19,7 @@ struct FrameScore {
     dhash: u64,
     sharpness: f32,
     face_sharpness: Option<f32>,
+    eye_openness: Option<f32>,
     highlight_clip_pct: f32,
     shadow_clip_pct: f32,
 }
@@ -26,10 +28,15 @@ impl FrameScore {
     fn of(img: &DynamicImage) -> Self {
         let gray = img.to_luma8();
         let (highlight_clip_pct, shadow_clip_pct) = exposure_clipping(&gray);
+        let face = main_face(img);
         Self {
             dhash: dhash(&gray),
             sharpness: sharpness(&gray),
-            face_sharpness: main_face(img).and_then(|face| sharpness_of_face(&gray, &face)),
+            face_sharpness: face.and_then(|face| sharpness_of_face(&gray, &face)),
+            eye_openness: face.and_then(|face| match img.as_rgb8() {
+                Some(img) => eyes::openness(img, &face),
+                None => eyes::openness(&img.to_rgb8(), &face),
+            }),
             highlight_clip_pct,
             shadow_clip_pct,
         }
@@ -43,6 +50,7 @@ impl FrameScore {
             sharpness: photo.sharpness?,
             // Every photo with a sharpness was searched for faces
             face_sharpness: photo.face_sharpness,
+            eye_openness: photo.eye_openness,
             highlight_clip_pct: photo.highlight_clip_pct?,
             shadow_clip_pct: photo.shadow_clip_pct?,
         })
@@ -238,6 +246,18 @@ fn exposure_clipping(gray: &GrayImage) -> (f32, f32) {
     )
 }
 
+/// Finds the photos of a group in which the eyes are shut although another one has them open.
+fn mark_shut_eyes(photos: &mut [PhotoEntry], group: &[usize]) {
+    let openness = group.iter().filter_map(|&i| photos[i].eye_openness);
+    let Some(most_open) = openness.max_by(f32::total_cmp) else {
+        return;
+    };
+    for &i in group {
+        let p = &mut photos[i];
+        p.eyes_shut = (p.eye_openness).is_some_and(|open| eyes::are_shut(open, most_open));
+    }
+}
+
 fn hamming_distance(a: u64, b: u64) -> u32 {
     (a ^ b).count_ones()
 }
@@ -279,6 +299,7 @@ pub fn detect_bursts_with_progress(
         p.burst_group_id = None;
         p.is_burst_best = false;
         p.judged_by_face = false;
+        p.eyes_shut = false;
     }
 
     // Only photos taken right before or after another one are decoded at all. Extra copies of the
@@ -317,6 +338,7 @@ pub fn detect_bursts_with_progress(
         p.dhash = Some(score.dhash);
         p.sharpness = Some(score.sharpness);
         p.face_sharpness = score.face_sharpness;
+        p.eye_openness = score.eye_openness;
         p.highlight_clip_pct = Some(score.highlight_clip_pct);
         p.shadow_clip_pct = Some(score.shadow_clip_pct);
         p.scored_from_preview = source == Source::Preview;
@@ -381,8 +403,12 @@ pub fn detect_bursts_with_progress(
         for &i in &cluster {
             photos[i].judged_by_face = by_face;
         }
+        if by_face {
+            mark_shut_eyes(photos, &cluster);
+        }
 
-        // Rank best frame by sharpness with gentle penalty if heavily highlight-blown (>18%)
+        // A photo with shut eyes loses to all others. Then rank by sharpness, with a gentle penalty
+        // if heavily highlight-blown (>18%)
         let best_idx = *cluster
             .iter()
             .max_by(|&&a, &&b| {
@@ -391,9 +417,13 @@ pub fn detect_bursts_with_progress(
                     let blown = p.highlight_clip_pct.unwrap_or(0.0);
                     if blown > 18.0 { s * 0.85 } else { s }
                 };
-                score(&photos[a])
-                    .partial_cmp(&score(&photos[b]))
-                    .unwrap_or(std::cmp::Ordering::Equal)
+                let shut = |i: usize| photos[i].eyes_shut;
+                (shut(b).cmp(&shut(a)))
+                    .then(
+                        score(&photos[a])
+                            .partial_cmp(&score(&photos[b]))
+                            .unwrap_or(std::cmp::Ordering::Equal),
+                    )
                     // Of identical files the first one wins
                     .then(b.cmp(&a))
             })
@@ -451,7 +481,7 @@ pub fn detect_bursts_with_progress(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::drawn_face::drawn_face;
+    use crate::drawn_face::{drawn_face, drawn_face_with_shut_eyes};
     use crate::encode_proxy_jpeg;
     use crate::mpf::tests::with_preview;
     use crate::scanner::scan_folder;
@@ -559,6 +589,53 @@ mod tests {
         assert!(blurred.face_sharpness < sharp.face_sharpness);
         assert!(sharp.judged_by_face && sharp.is_burst_best && !blurred.is_burst_best);
         assert_eq!(sharp.compared_sharpness(), sharp.face_sharpness);
+    }
+
+    fn person(eyes_open: bool, blur: f32) -> Vec<u8> {
+        let draw = if eyes_open {
+            drawn_face
+        } else {
+            drawn_face_with_shut_eyes
+        };
+        let mut img = draw(1024, 768, 500.0, 400.0, 180.0);
+        if blur > 0.0 {
+            img = image::imageops::fast_blur(&img, blur);
+        }
+        encode_proxy_jpeg(&DynamicImage::ImageRgb8(img), 92).unwrap()
+    }
+
+    #[test]
+    fn a_photo_with_shut_eyes_loses_only_to_open_eyes_and_is_not_rejected() {
+        let photos = search(&[
+            ("open.jpg", person(true, 2.0)),
+            ("shut.jpg", person(false, 0.0)),
+        ]);
+        let [open, shut] = &photos[..] else { panic!() };
+        // The sharper face alone would choose the wrong one
+        assert!(shut.face_sharpness > open.face_sharpness);
+        assert!(shut.eyes_shut && !open.eyes_shut);
+        assert!(open.is_burst_best && !shut.is_burst_best);
+        assert!(photos.iter().all(|p| p.culling == CullingState::Unreviewed));
+
+        // Nobody has open eyes: the sharpest photo is the best, without a warning
+        let photos = search(&[
+            ("sharp.jpg", person(false, 0.0)),
+            ("soft.jpg", person(false, 2.0)),
+        ]);
+        assert!(
+            photos
+                .iter()
+                .all(|p| p.eye_openness.is_some() && !p.eyes_shut)
+        );
+        assert!(photos[0].is_burst_best);
+
+        // A photo without a face: nobody can say whether the faces show the same person
+        let photos = search(&[
+            ("no_face.jpg", board(1024, 768, 5)),
+            ("open.jpg", person(true, 2.0)),
+            ("shut.jpg", person(false, 0.0)),
+        ]);
+        assert!(photos.iter().all(|p| !p.eyes_shut));
     }
 
     #[test]

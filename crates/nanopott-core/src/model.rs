@@ -64,6 +64,13 @@ pub struct PhotoEntry {
     /// Of the largest face. `None` when the photo has a `sharpness`: no face was found
     #[serde(default)]
     pub face_sharpness: Option<f32>,
+    /// How open the eyes of that face are, see `eyes::openness`. `None` when nobody can say
+    #[serde(default)]
+    pub eye_openness: Option<f32>,
+    /// The eyes are shut while those of another photo of the group are open. Such a photo is not
+    /// the best of its group
+    #[serde(default)]
+    pub eyes_shut: bool,
     /// The photos of its group were compared by their faces, because every one of them has one
     #[serde(default)]
     pub judged_by_face: bool,
