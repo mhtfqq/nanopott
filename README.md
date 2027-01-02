@@ -34,7 +34,7 @@ Step through a folder with the arrow keys. `K` keeps, `X` rejects, `M` copies th
 
 ### Find the sharpest of every series
 
-Shots taken right after each other are grouped and scored for sharpness. Keep the best of every group with one click, or compare the two sharpest side by side.
+Shots taken right after each other are grouped and scored for sharpness. In photos of people it is the face that counts, not the background, and shots with eyes that [may be closed](docs/user-guide.md#similar-shots) get a label. Faces are found offline. Keep the best of every group with one click, or compare the two sharpest side by side.
 
 ![Groups of similar shots; the sharpest photo of each has a crown](docs/images/similar.webp)
 
@@ -128,12 +128,12 @@ Measured on a 2017 laptop (Intel Core i7-7700HQ) with 15 photos of 21 megapixels
 
 | Step | Time |
 | :-- | --: |
-| Find series and score sharpness | 0.1 s |
+| Find series, faces and shut eyes, and score sharpness | 0.6 s |
 | Make 15 small copies | 0.2 s |
 | Pack an archive, including a test that every photo can be restored | 2.6 s |
 | Verify the archive | 1.0 s |
 
-That archive kept the sharpest photo of each series in full quality and the others as small copies: 71.5 MB became 18.8 MB. With every photo in full quality, the same folder becomes 55.7 MB. Measure your own photos with [`nanopott benchmark`](docs/cli.md#benchmark).
+That archive kept the sharpest photo of each series in full quality and the others as small copies: 71.5 MB became 18.5 MB. With every photo in full quality, the same folder becomes 55.7 MB. Measure your own photos with [`nanopott benchmark`](docs/cli.md#benchmark).
 
 ## Command line
 
